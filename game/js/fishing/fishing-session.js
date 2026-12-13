@@ -1,7 +1,7 @@
 // One cast from aim to card: the heart of the game.
 import { powerAt, castDistance, castQuality, createCastFlight } from './cast-controller.js';
 import { defaultDepth, clampDepth } from './depth-rig.js';
-import { computeOdds, pickFromOdds, rollWeight } from './spawn-odds.js';
+import { spawnOdds, pickFromOdds, rollWeight, nextBiteDelay } from './spawn-odds.js';
 import { planBite, takeWindow } from './bite-director.js';
 import { judgeStrike } from './strike-judge.js';
 import { createFight, updateFight, fightReadout } from './fight-model.js';
@@ -57,7 +57,7 @@ export function createFishingSession(deps) {
     const floorM = floorDepthAt(water(), x);
     session.zone = zone;
     session.floorM = floorM;
-    session.odds = computeOdds({
+    session.odds = spawnOdds({
       waterId: water().id, zoneId: zone.id, depthM: session.depthM, floorM,
       minute: s.minute, weather: s.weather, lureId: equipped().lure,
       lineId: equipped().line, aurora: s.aurora, legendBitten: s.legendBitten,
@@ -74,23 +74,22 @@ export function createFishingSession(deps) {
     session.outcome = null;
     session.drift = 0;
     const rod = tackleById(equipped().rod);
-    session.aimDist = clamp(session.aimDist, 5, rod.reach);
+    session.aimDist = clamp(session.aimDist, 7, rod.reach);
     refreshOdds();
   }
 
   function beginCast() {
     const s = state();
-    const quality = castQuality(session.power, equipped().rod);
-    let dist = castDistance(session.power, equipped().rod);
-    // Aim sets the target; power scales how close you get.
-    dist = clamp(session.aimDist * (0.55 + session.power * 0.62), 4, tackleById(equipped().rod).reach + 2);
-    if (quality === 'perfect') dist = session.aimDist;
+    const quality = castQuality(session.power, equipped().rod, session.aimDist);
+    const dist = castDistance(
+      session.power, equipped().rod, session.aimDist, s.weather, s.windSide, rng,
+    );
     session.castDist = dist;
     session.castX = distToX(dist);
     session.quality = quality;
     const from = { x: 252, y: 196 };
     const to = { x: session.castX, y: WY };
-    session.flight = createCastFlight(from, to, quality);
+    session.flight = createCastFlight(from, to, quality, dist);
     session.phase = 'flight';
     bus.emit('cast', { quality, dist });
     if (quality === 'perfect') bus.emit('perfect-cast', {});
@@ -118,8 +117,12 @@ export function createFishingSession(deps) {
     session.floorM = floorDepthAt(water(), session.castX);
     session.depthM = clampDepth(session.depthM, equipped().lure, session.floorM);
     refreshOdds();
-    const species = pickFromOdds(session.odds, rng);
-    session.bite = planBite(species, rng, s.weather);
+    const delay = nextBiteDelay(session.odds.total, rng);
+    const species = delay !== null ? pickFromOdds(session.odds, rng) : null;
+    if (species && species.rarity === 'legendary' && typeof s.recordLegendBitten === 'function') {
+      s.recordLegendBitten(water().id);
+    }
+    session.bite = planBite(species, rng, s.weather, session.odds.total);
     session.fish = species;
     session.weightLb = species ? rollWeight(species, rng) : 0;
     session.waitTime = 0;
@@ -157,7 +160,7 @@ export function createFishingSession(deps) {
     session.fight = createFight({
       species: session.fish, weightLb: session.weightLb,
       distanceM: session.castDist, depthM: session.depthM,
-      tackle: equipped(), water: water(), rng,
+      tackle: equipped(), water: water(), rng, clean: session.cleanHook,
     });
     session.phase = 'fighting';
     bus.emit('hooked', {
@@ -304,11 +307,11 @@ export function createFishingSession(deps) {
       case 'fighting': {
         const lean = (input.held.has('aimLeft') ? -1 : 0) + (input.held.has('aimRight') ? 1 : 0)
           + (input.mouseLean || 0);
-        const before = session.fight.tell;
+        const before = session.fight.eventTell;
         updateFight(session.fight, { reel: input.held.has('primary'), lean }, dt);
-        if (session.fight.tell && session.fight.tell !== before) {
-          bus.emit(session.fight.tell === 'bolt' ? 'bolt' : 'leap', {});
-          session.fight.tell = null;
+        if (session.fight.eventTell && session.fight.eventTell !== before) {
+          bus.emit(session.fight.eventTell === 'bolt' ? 'bolt' : 'leap', {});
+          session.fight.eventTell = null;
         }
         if (session.fight.outcome === 'landed') {
           session.phase = 'landing';

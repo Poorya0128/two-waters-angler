@@ -1,64 +1,68 @@
-// Schedules the approach, the taps and the take for one cast.
+// Schedules the approach, the taps and the take for one cast (§2.9).
 import { BITE_HANDS } from '../data/bite-hands.js';
 import { WEATHERS } from '../data/weather-kinds.js';
 import { tackleById } from '../data/tackle-catalog.js';
+import { clamp } from '../core/math-kit.js';
 
 export function takeWindow(species, floatId, weather, reelId) {
   const hand = BITE_HANDS[species.handId];
   const floatItem = tackleById(floatId);
-  let window = hand.baseWindow * species.windowFactor;
-  window += floatItem ? floatItem.windowBonus : 0;
-  window += WEATHERS[weather].windowDelta;
+  let win = hand.baseWindow * species.windowFactor;
+  win += floatItem ? floatItem.windowBonus : 0;
+  win += WEATHERS[weather] ? WEATHERS[weather].windowDelta : 0;
   const reel = tackleById(reelId);
   if (reel && reel.windowBonusHands && reel.windowBonusHands.includes(species.handId)) {
-    window += 0.2;
+    win += 0.2;
   }
-  return Math.max(0.22, window);
+  return clamp(win, 0.25, 1.8);
 }
 
-export function planBite(species, rng, weather) {
-  if (!species) {
+export function planBite(species, rng, weather, totalWeight = 40) {
+  if (!species || totalWeight <= 0) {
     return { species: null, quiet: true, approachAt: Infinity, taps: [], takeAt: Infinity };
   }
-  const approachAt = 1.6 + rng.exponential(3.4);
-  const tapCount = species.handId === 'rattle' ? rng.int(2, 4)
-    : species.handId === 'snatch' ? rng.int(0, 1)
-    : rng.int(1, 3);
+  const meanWait = 3 + (14 * 20) / (totalWeight + 20);
+  const wait = clamp(rng.exponential(meanWait), 2.5, 30);
+  const approachAt = Math.max(0.8, wait - rng.range(1.5, 2.5));
+  const tapCount = species.handId === 'rattle' ? rng.int(4, 6)
+    : species.handId === 'snatch' ? 0
+    : species.handId === 'knock' ? 2
+    : species.handId === 'sink' ? rng.int(1, 2)
+    : 1;
   const taps = [];
-  let t = approachAt + rng.range(0.5, 1.4);
+  let t = approachAt + rng.range(0.6, 1.4);
   for (let i = 0; i < tapCount; i++) {
     taps.push(t);
-    t += rng.range(0.7, 1.8) * (species.handId === 'rattle' ? 0.55 : 1);
+    t += species.handId === 'rattle' ? rng.range(0.10, 0.16) : rng.range(0.55, 0.95);
   }
-  const takeAt = t + rng.range(0.4, 1.2);
-  return { species, quiet: false, approachAt, taps, takeAt, handId: species.handId };
+  const takeAt = t + (species.handId === 'snatch' ? rng.range(0.25, 0.55) : rng.range(0.35, 0.85));
+  return { species, quiet: false, approachAt, taps, takeAt, handId: species.handId, weather };
 }
 
 export function handMotion(handId, phase) {
-  // phase 0..1 through the take; returns float offset in px and sideways drift.
   switch (handId) {
     case 'knock':
-      return { dy: Math.sin(phase * Math.PI) * 9, dx: 0 };
+      return { dy: Math.min(1, phase / 0.25) * 22, dx: 0 };
     case 'lift':
-      return { dy: -Math.sin(Math.min(1, phase * 1.15) * Math.PI * 0.5) * 11, dx: 0, flat: phase };
+      return { dy: -8 * phase, dx: 0, flat: phase };
     case 'slide':
-      return { dy: phase * 5, dx: phase * 34 };
+      return { dy: 6, dx: phase * 55 };
     case 'sink':
-      return { dy: phase * phase * 26, dx: 0 };
+      return { dy: phase * 18, dx: 0 };
     case 'snatch':
-      return { dy: Math.min(1, phase * 3) * 15, dx: phase * 12 };
+      return { dy: Math.min(1, phase * 4) * 26, dx: phase * 10 };
     case 'rattle':
-      return { dy: Math.sin(phase * Math.PI * 6) * 4.5 + phase * 7, dx: Math.sin(phase * Math.PI * 4) * 3 };
+      return { dy: 9 * Math.min(1, phase * 2) + Math.sin(phase * Math.PI * 5) * 2, dx: 0 };
     default:
       return { dy: 0, dx: 0 };
   }
 }
 
 export function tapMotion(handId, phase) {
-  const strength = handId === 'knock' ? 5 : handId === 'rattle' ? 3.4
-    : handId === 'lift' ? -3.4 : handId === 'slide' ? 1.6 : 3;
+  const fastDown = phase < 0.4 ? phase / 0.4 : 1 - (phase - 0.4) / 0.6;
+  const amp = handId === 'lift' || handId === 'slide' ? 3.5 : handId === 'rattle' ? 2.2 : 3.2;
   return {
-    dy: Math.sin(phase * Math.PI) * strength,
-    dx: handId === 'slide' ? Math.sin(phase * Math.PI) * 5 : 0,
+    dy: fastDown * amp,
+    dx: handId === 'slide' ? fastDown * 3 : 0,
   };
 }

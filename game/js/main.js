@@ -44,9 +44,7 @@ import { createTackleShop } from './ui/tackle-shop.js';
 import { createLedgerView } from './ui/day-ledger-view.js';
 import { createAlmanac } from './ui/almanac-overlay.js';
 import { createPause, createSettings, createHowTo } from './ui/overlays.js';
-import {
-  buildPostcard, buildLedgerDay, buildShopDay, buildFrostlightDay,
-} from './photo/photo-states.js';
+import { stagePhotoScene } from './photo/scene-director.js';
 
 const params = new URLSearchParams(location.search);
 const photo = params.get('photo');
@@ -611,6 +609,7 @@ function render() {
   const tNow = photo ? 12 : animTime;
   const isFullStage = screen !== 'fishing' || photo === 'look';
   ctx.save();
+  if (screen === 'ledger') ctx.filter = 'blur(6px)';
   if (!isFullStage) ctx.translate(0, 64);
   else { ctx.translate(0, -43); ctx.scale(1280 / 960, 1280 / 960); }
   ctx.beginPath();
@@ -783,8 +782,10 @@ function render() {
     },
     takeMark(c) {
       if (screen !== 'fishing' || session.phase !== 'take') return;
-      const showMark = game.state.settings.learnerMarks === 'always'
-        || (game.state.settings.learnerMarks === 'auto' && game.state.day <= 2);
+      const mode = game.state.settings.learnerMarks;
+      if (mode === 'off') return;
+      const known = Boolean(session.fish && game.state.almanac[session.fish.id]?.first);
+      const showMark = mode === 'always' || (mode === 'auto' && (game.state.day === 1 || known));
       if (!showMark) return;
       const mx = floatPos.x;
       const my = floatPos.y - 34;
@@ -806,6 +807,7 @@ function render() {
     },
   });
   ctx.restore();
+  ctx.filter = 'none';
   if (screen === 'ledger') {
     ctx.fillStyle = 'rgba(8,10,20,0.45)';
     ctx.fillRect(0, 0, 1280, 800);
@@ -814,89 +816,55 @@ function render() {
 
 const loop = createGameLoop({ update, render, manual: params.get('step') === '1' });
 
-// Photo scenes.
+// Photo scenes (§8.1).
 function setupPhoto() {
-  animTime = 12;
   screenEl.classList.add('reduce-motion');
-  if (photo === 'cover') {
-    buildPostcard(game);
-    game.setClock(1120);
-    game.setWeather('willow', 'breezy');
-    game.state.windSide = 1;
-    setScreen('fishing');
-    session.setAim(23.5);
-    session.setDepth(3.5);
-    const fight = session.stageFight(speciesById('copper-carp'), 6.2, 23.5);
-    fight.tension = 0.74;
-    fight.stamina = fight.staminaMax * 0.58;
-    fight.mood = 'run';
-    fight.runDir = 1;
-    fight.lean = -1;
-    fight.leanCut = 0.32;
-    fight.perfectAlive = true;
-    session.cleanHook = true;
-    session.lastStrike = { result: 'clean', frac: 0.27 };
-    reader.reset();
-    for (let i = 0; i < 90; i++) {
-      reader.sample({
-        x: session.castX, tapPhase: i > 60 ? (i - 60) / 30 : null,
-        takePhase: i > 74 ? (i - 74) / 16 : null, handId: 'lift', phase: 'take',
-      }, 6 + i / 15, 'breezy', 'feather', game.water);
-    }
-    headline.show('THE CARP BOLTS FOR THE HOLLOW', 'lean against the run · keep the needle green');
-    topBar.update(game, session);
-    bottomBar.update(game, session);
-    journal.update(game, session, reader, 12);
-  } else if (photo === 'ledger') {
-    buildLedgerDay(game);
-    game.endDay();
-    setScreen('ledger');
-  } else if (photo === 'shop') {
-    buildShopDay(game);
-    setScreen('shop');
-    tackleShop.setTab('rod');
-    tackleShop.refresh(game);
-  } else if (photo === 'frostlight') {
-    buildFrostlightDay(game);
-    setScreen('fishing');
-    session.setAim(34);
-    session.depthM = 8.5;
-    session.castX = distToX(34);
-    session.castDist = 34;
-    session.phase = 'card';
-    session.fish = speciesById('aurora-lanternjaw');
-    session.weightLb = 14.2;
-    session.cleanHook = true;
-    session.refreshOdds();
-    const entry = game.state.ledger.catches[game.state.ledger.catches.length - 1];
-    lastCatchResult = {
-      entry, value: entry.value, bonus: entry.bonus,
-      newStamps: entry.newStamps, prevBest: 0,
-    };
-    catchCard.show(game, session, lastCatchResult);
-    headline.hide();
-    reader.reset();
-    for (let i = 0; i < 90; i++) {
-      reader.sample({
-        x: session.castX, tapPhase: null,
-        takePhase: i > 70 ? (i - 70) / 20 : null, handId: 'sink', phase: 'take',
-      }, 6 + i / 15, 'snow', 'lantern', game.water);
-    }
-    topBar.update(game, session);
-    bottomBar.update(game, session);
-    journal.update(game, session, reader, 12);
-  } else if (photo === 'look') {
-    setScreen('fishing');
-    $('fishing-frame').hidden = true;
-  } else if (photo === 'map') {
-    game.state.unlockedWaters = ['willow', 'frostlight'];
-    setScreen('map');
-  } else if (photo === 'components' || photo === 'parade') {
-    if (photo === 'components') setScreen('fishing');
-  }
-  render();
-  document.documentElement.dataset.photoReady = 'yes';
-  document.body.dataset.photoReady = 'yes';
+  stagePhotoScene(photo, {
+    game,
+    session,
+    reader,
+    hooks: {
+      distToX,
+      setScreen(next) {
+        setScreen(next);
+        school = createAmbientSchool(game.water, seed);
+      },
+      hideFishingFrame() {
+        $('fishing-frame').hidden = true;
+      },
+      showHeadline(mainText, subText) {
+        headline.show(mainText, subText);
+      },
+      hideHeadline() {
+        headline.hide();
+      },
+      showCatchCard(rec) {
+        lastCatchResult = rec;
+        catchCard.show(game, session, lastCatchResult);
+      },
+      setShopTab(tab, selectedId) {
+        tackleShop.setTab(tab);
+        if (selectedId && typeof tackleShop.selectItem === 'function') {
+          tackleShop.selectItem(selectedId);
+        }
+        tackleShop.refresh(game);
+      },
+      updateFishingUi() {
+        topBar.update(game, session);
+        bottomBar.update(game, session);
+        journal.update(game, session, reader, 12);
+      },
+      stepAmbient(dt) {
+        animTime += dt;
+        school.update(dt, animTime);
+        particles.update(dt);
+      },
+      renderScene(fixedT) {
+        animTime = fixedT;
+        render();
+      },
+    },
+  });
 }
 
 if (params.get('debug') === '1' || params.get('step') === '1') {

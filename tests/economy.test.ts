@@ -1,49 +1,66 @@
-// Economy: valuation, ledger closing once, stamps and orders.
+// Economy: valuation, ledger closing once, FIRST/TROPHY/HOUR stamps and reachable orders (§2.14).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fishValue } from '../game/js/economy/catch-valuation.js';
+import { catchValue, fishValue, sizeClassOf, lengthCm } from '../game/js/economy/catch-valuation.js';
 import { speciesById } from '../game/js/data/species-roster.js';
 import { emptyLedger, closeDay } from '../game/js/economy/day-ledger.js';
 import { recordCatch, almanacTotals } from '../game/js/economy/almanac-progress.js';
-import { makeOrders, checkOrder } from '../game/js/economy/ottilie-orders.js';
+import { makeOrders, checkOrder, orderTarget, orderReward } from '../game/js/economy/ottilie-orders.js';
 import { buyItem, equipItem } from '../game/js/economy/tackle-locker.js';
 
-test('a 6.2 lb copper carp, clean and perfect, is worth 188', () => {
-  const value = fishValue(6.2, speciesById('copper-carp'), { clean: true, perfect: true });
-  assert.equal(value, 188);
+test('a 6.2 lb copper carp is 188 coin base and 248 clean+perfect', () => {
+  const carp = speciesById('copper-carp');
+  assert.equal(catchValue(carp, 6.2), 188);
+  assert.equal(fishValue(6.2, carp, { clean: true, perfect: true }), 248);
+  assert.equal(sizeClassOf(6.2, carp), 'M');
+  assert.equal(sizeClassOf(14.2, speciesById('aurora-lanternjaw')), 'LEGEND');
+  assert.equal(lengthCm(14.2, speciesById('aurora-lanternjaw')), 63);
 });
 
-test('closing a day pays exactly once', () => {
+test('closing a day pays exactly once with §2.14 bonuses', () => {
   const ledger = emptyLedger(1, 120);
-  ledger.catches.push({ value: 100, bonus: 50, newSpecies: true });
+  ledger.catches.push({ coin: 100, isNew: true });
   const first = closeDay(ledger, 120);
-  assert.equal(first.total, 150);
-  assert.equal(first.endPurse, 270);
+  assert.equal(first.fishSold, 100);
+  assert.equal(first.bonuses, 60); // 50 new species + 10 (10% day's best)
+  assert.equal(first.total, 160);
+  assert.equal(first.endPurse, 280);
   const second = closeDay(ledger, 999);
-  assert.equal(second.endPurse, 270);
+  assert.equal(second.endPurse, 280);
 });
 
-test('stamps are earned once each', () => {
+test('stamps FIRST/TROPHY/HOUR are earned once each', () => {
   const almanac: any = {};
-  const a = recordCatch(almanac, 'pebble-perch', 1.0, true, false);
-  assert.deepEqual(a.newStamps.sort(), ['clean', 'first']);
-  const b = recordCatch(almanac, 'pebble-perch', 1.4, true, true);
-  assert.deepEqual(b.newStamps, ['perfect']);
+  const a = recordCatch(almanac, 'pebble-perch', 1.0, { minute: 600, sizeClass: 'M' });
+  assert.deepEqual(a.newStamps.sort(), ['first', 'hour']);
+  const b = recordCatch(almanac, 'pebble-perch', 1.75, { minute: 600, sizeClass: 'TROPHY' });
+  assert.deepEqual(b.newStamps, ['trophy']);
   assert.equal(b.beatBest, true);
   const totals = almanacTotals(almanac);
   assert.equal(totals.species, 1);
   assert.equal(totals.stamps, 3);
 });
 
-test('orders are two, fill once, and pay a bonus', () => {
-  const orders = makeOrders(3, 42, ['willow'], []);
-  assert.equal(orders.length, 2);
-  const order = orders[0];
-  assert.equal(checkOrder(orders, order.speciesId, order.targetLb - 0.1), null);
-  const filled = checkOrder(orders, order.speciesId, order.targetLb);
+test('orders match §2.14 targets, rewards, reachability and fill once', () => {
+  assert.equal(orderTarget(speciesById('ice-smelt')), 0.2);
+  assert.equal(orderReward(speciesById('ice-smelt')), 20);
+  assert.equal(orderTarget(speciesById('dusk-bream')), 2.5);
+  assert.equal(orderReward(speciesById('dusk-bream')), 70);
+  assert.equal(orderTarget(speciesById('reedline-pike')), 10.0);
+  assert.equal(orderReward(speciesById('reedline-pike')), 470);
+
+  const starterOrders = makeOrders(3, 42, ['willow'], { rod: 'willow-switch' });
+  assert.equal(starterOrders.length, 2);
+  // Whiskered Mudcat only lives in Hollow (26 m), unreachable on 22 m Willow Switch.
+  for (let d = 1; d <= 20; d++) {
+    const ods = makeOrders(d, 99, ['willow'], { rod: 'willow-switch' });
+    assert.ok(!ods.some((o) => o.speciesId === 'whiskered-mudcat'));
+  }
+  const order = starterOrders[0];
+  assert.equal(checkOrder(starterOrders, order.speciesId, order.targetLb - 0.1), null);
+  const filled = checkOrder(starterOrders, order.speciesId, order.targetLb);
   assert.equal(filled, order);
-  assert.equal(checkOrder(orders, order.speciesId, order.targetLb + 1), null);
-  assert.ok(order.bonus >= 15);
+  assert.equal(checkOrder(starterOrders, order.speciesId, order.targetLb + 1), null);
 });
 
 test('buying equips, respects the purse, and the pass unlocks Frostlight', () => {

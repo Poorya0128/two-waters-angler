@@ -1,225 +1,310 @@
-// Frostlight Shelf landscape: peaks, pines, ice sheet, holes and snow.
+// Frostlight Shelf landscape: peaks, snowy pines, snowbanks, ice slab, 3 holes & ice hut (§3.9).
 import { WY } from '../data/waters.js';
 import { mixHex, rgba, multiplyLight } from '../core/color-kit.js';
 import { createRandom, hashSeed } from '../core/seeded-random.js';
+import { layerColor } from './landscape-willow.js';
+import { auroraStrengthAt } from './sky-painter.js';
+
+function frostMountainY(x) {
+  return 184 - 46 * Math.abs(Math.sin(0.0085 * x + 0.6))
+    - 22 * Math.sin(0.021 * x + 1.4)
+    - 12 * Math.cos(0.043 * x);
+}
+
+export function paintPine(ctx, x, baseY, h, color, pal, snowLight) {
+  ctx.fillStyle = mixHex(color, '#2E1E16', 0.45);
+  ctx.fillRect(x - 2, baseY - h * 0.14, 4, h * 0.14);
+  for (let tier = 0; tier < 4; tier++) {
+    const w = h * (0.48 - tier * 0.08);
+    const bot = baseY - h * (0.10 + tier * 0.21);
+    const top = bot - h * 0.30;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x - w * 0.52, bot + 2);
+    ctx.quadraticCurveTo(x - w * 0.25, bot - h * 0.08, x - w * 0.30, bot - h * 0.12);
+    ctx.quadraticCurveTo(x - w * 0.16, top + h * 0.08, x, top);
+    ctx.quadraticCurveTo(x + w * 0.16, top + h * 0.08, x + w * 0.30, bot - h * 0.12);
+    ctx.quadraticCurveTo(x + w * 0.25, bot - h * 0.08, x + w * 0.52, bot + 2);
+    ctx.quadraticCurveTo(x, bot - h * 0.03, x - w * 0.52, bot + 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Snow ridge on upper bough edge (#E6F0FA at 90%).
+    ctx.fillStyle = rgba(snowLight, 0.90);
+    ctx.beginPath();
+    ctx.moveTo(x - w * 0.30, top + h * 0.13);
+    ctx.quadraticCurveTo(x - w * 0.14, top + h * 0.04, x, top);
+    ctx.quadraticCurveTo(x + w * 0.14, top + h * 0.04, x + w * 0.30, top + h * 0.13);
+    ctx.quadraticCurveTo(x, top + h * 0.18, x - w * 0.30, top + h * 0.13);
+    ctx.fill();
+  }
+}
 
 export function paintFrostFar(ctx, pal, view) {
-  const light = 0.5 + pal.light * 0.6;
-  // Mountain ranges.
-  const ranges = [
-    { base: 268, peak: 128, color: mixHex('#5A6E96', pal.haze, 0.4), seed: 'frost-mtn-1' },
-    { base: 276, peak: 176, color: mixHex('#3E5578', pal.haze, 0.15), seed: 'frost-mtn-2' },
-  ];
-  for (const range of ranges) {
-    const rng = createRandom(hashSeed(range.seed));
-    const pts = [];
-    let x = -30;
-    while (x < 990) {
-      const px = x + rng.range(50, 110);
-      pts.push([px, range.base - rng.range(range.peak * 0.55, range.peak)]);
-      pts.push([px + rng.range(36, 80), range.base - rng.range(6, 30)]);
-      x = px + rng.range(70, 130);
-    }
-    ctx.fillStyle = rgba(multiplyLight(range.color, light), 0.95);
-    ctx.beginPath();
-    ctx.moveTo(-30, WY + 2);
-    for (const [px, py] of pts) ctx.lineTo(px, py);
-    ctx.lineTo(990, WY + 2);
-    ctx.closePath();
-    ctx.fill();
-    // Snow caps.
-    ctx.fillStyle = rgba(multiplyLight('#EDF4FA', light), 0.95);
-    for (let i = 0; i < pts.length; i += 2) {
-      const [px, py] = pts[i];
-      if (range.base - py < range.peak * 0.7) continue;
-      ctx.beginPath();
-      ctx.moveTo(px - 17, py + 24);
-      ctx.lineTo(px, py);
-      ctx.lineTo(px + 17, py + 24);
-      ctx.lineTo(px + 7, py + 17);
-      ctx.lineTo(px, py + 23);
-      ctx.lineTo(px - 8, py + 16);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-  // Pine forest band.
-  const rng = createRandom(hashSeed('frost-pines-far'));
-  for (let i = 0; i < 64; i++) {
-    const x = rng.range(120, 965);
-    const h = rng.range(26, 58);
-    paintPine(ctx, x, 282, h, multiplyLight('#1E4038', light), pal);
-  }
-  const mist = ctx.createLinearGradient(0, 240, 0, WY + 4);
-  mist.addColorStop(0, rgba(pal.haze, 0));
-  mist.addColorStop(1, rgba(pal.haze, view.weather === 'fog' ? 0.5 : 0.22));
-  ctx.fillStyle = mist;
-  ctx.fillRect(0, 240, 960, WY - 236);
-}
+  const isFog = view.weather === 'fog';
+  const mtnCol = layerColor('#8FA5C8', pal, 0.35, isFog);
+  const mtnShade = mixHex(mtnCol, '#142038', 0.25);
+  const snowCol = layerColor('#E6F0FA', pal, 0.45, isFog);
 
-export function paintPine(ctx, x, baseY, h, color, pal) {
-  ctx.fillStyle = color;
-  ctx.fillRect(x - 2, baseY - h * 0.16, 4, h * 0.16);
-  for (let tier = 0; tier < 3; tier++) {
-    const w = h * (0.42 - tier * 0.1);
-    const y = baseY - h * (0.14 + tier * 0.27);
-    const top = y - h * 0.34;
-    ctx.beginPath();
-    ctx.moveTo(x - w / 2, y);
-    ctx.quadraticCurveTo(x - w * 0.18, y - h * 0.1, x, top);
-    ctx.quadraticCurveTo(x + w * 0.18, y - h * 0.1, x + w / 2, y);
-    ctx.quadraticCurveTo(x, y + h * 0.05, x - w / 2, y);
-    ctx.fill();
-    // Snow on the tier.
-    ctx.fillStyle = rgba(multiplyLight('#EAF2F8', 0.55 + pal.light * 0.55), 0.85);
-    ctx.beginPath();
-    ctx.moveTo(x - w * 0.3, y - h * 0.16);
-    ctx.quadraticCurveTo(x, y - h * 0.24, x + w * 0.3, y - h * 0.16);
-    ctx.quadraticCurveTo(x, y - h * 0.1, x - w * 0.3, y - h * 0.16);
-    ctx.fill();
-    ctx.fillStyle = color;
-  }
-}
-
-export function paintFrostBank(ctx, pal, view) {
-  const light = 0.5 + pal.light * 0.6;
-  // Snow bank left.
-  const bank = ctx.createLinearGradient(0, 150, 0, 330);
-  bank.addColorStop(0, multiplyLight('#F2F7FC', light));
-  bank.addColorStop(1, multiplyLight('#B9CFE6', light));
-  ctx.fillStyle = bank;
-  ctx.beginPath();
-  ctx.moveTo(0, 664);
-  ctx.lineTo(0, 186);
-  ctx.quadraticCurveTo(80, 164, 156, 204);
-  ctx.quadraticCurveTo(216, 234, 238, 272);
-  ctx.quadraticCurveTo(246, 306, 230, 348);
-  ctx.quadraticCurveTo(198, 440, 178, 664);
-  ctx.closePath();
-  ctx.fill();
-  // Sparkle on snow.
-  const rng = createRandom(hashSeed('frost-sparkle', Math.floor(view.animTime * 2)));
-  for (let i = 0; i < 40; i++) {
-    const x = rng.range(2, 230);
-    const y = 200 + (x / 230) * 74 + rng.range(-8, 30);
-    ctx.fillStyle = `rgba(255,255,255,${rng.range(0.3, 0.9).toFixed(2)})`;
-    ctx.fillRect(x, y, 2, 2);
-  }
-  // Near pines.
-  paintPine(ctx, 44, 252, 128, multiplyLight('#17403A', light), pal);
-  paintPine(ctx, 104, 240, 96, multiplyLight('#1E4A42', light), pal);
-  paintPine(ctx, 922, 286, 84, multiplyLight('#17403A', light), pal);
-  // Sled hut.
-  const night = pal.light < 0.6;
-  ctx.save();
-  ctx.translate(120, 196);
-  ctx.fillStyle = multiplyLight('#7A5A42', light);
-  ctx.fillRect(0, 24, 66, 46);
-  ctx.fillStyle = multiplyLight('#EDF4FA', light);
-  ctx.beginPath();
-  ctx.moveTo(-8, 28); ctx.lineTo(33, -2); ctx.lineTo(74, 28); ctx.lineTo(66, 32);
-  ctx.lineTo(33, 8); ctx.lineTo(0, 32);
-  ctx.closePath(); ctx.fill();
-  ctx.fillStyle = night ? '#FFC46B' : multiplyLight('#BFE0EE', light);
-  ctx.fillRect(10, 40, 17, 17);
-  ctx.strokeStyle = multiplyLight('#5A4230', light);
-  ctx.lineWidth = 2.2;
-  ctx.strokeRect(10, 40, 17, 17);
-  if (night) {
-    const glow = ctx.createRadialGradient(18, 48, 2, 18, 48, 40);
-    glow.addColorStop(0, 'rgba(255,196,107,0.42)');
-    glow.addColorStop(1, 'rgba(255,196,107,0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(-26, 4, 92, 92);
-  }
-  ctx.fillStyle = multiplyLight('#8A3E34', light);
-  ctx.fillRect(42, 42, 16, 28);
-  ctx.restore();
-  // Signpost.
-  ctx.fillStyle = multiplyLight('#5A4230', light);
-  ctx.fillRect(214, 222, 5, 52);
-  ctx.save();
-  ctx.translate(216, 228);
-  ctx.rotate(-0.05);
-  ctx.fillStyle = multiplyLight('#9A7350', light);
-  ctx.beginPath(); ctx.roundRect(-4, -8, 58, 16, 3); ctx.fill();
-  ctx.fillStyle = multiplyLight('#EDF4FA', light);
-  ctx.beginPath(); ctx.roundRect(-4, -11, 58, 6, 3); ctx.fill();
-  ctx.restore();
-}
-
-export function paintIceSheet(ctx, water, pal, view) {
-  const light = 0.5 + pal.light * 0.6;
-  // Ice slab from y 262 to 306 with a bright top and blue underside.
-  const g = ctx.createLinearGradient(0, 262, 0, 306);
-  g.addColorStop(0, multiplyLight('#E8F2FA', light));
-  g.addColorStop(0.35, multiplyLight('#BCD9EE', light));
-  g.addColorStop(1, multiplyLight('#6FA3C8', light));
+  // Far mountain silhouette built from high-frequency sines.
+  const g = ctx.createLinearGradient(0, 100, 0, WY);
+  g.addColorStop(0, mtnCol);
+  g.addColorStop(1, mtnShade);
   ctx.fillStyle = g;
   ctx.beginPath();
-  ctx.moveTo(180, 270);
-  ctx.quadraticCurveTo(480, 262, 960, 268);
-  ctx.lineTo(960, 306);
-  ctx.quadraticCurveTo(560, 300, 210, 308);
-  ctx.quadraticCurveTo(182, 292, 180, 270);
+  ctx.moveTo(0, WY + 2);
+  for (let x = 0; x <= 960; x += 8) ctx.lineTo(x, frostMountainY(x));
+  ctx.lineTo(960, WY + 2);
   ctx.closePath();
   ctx.fill();
-  // Cracks.
-  const rng = createRandom(hashSeed('ice-cracks'));
-  ctx.strokeStyle = rgba(multiplyLight('#FFFFFF', light), 0.65);
-  ctx.lineWidth = 1.4;
-  for (let i = 0; i < 26; i++) {
-    let x = rng.range(230, 940);
-    let y = rng.range(272, 296);
+
+  // Snow caps on upper 30% of peaks.
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(0, WY + 2);
+  for (let x = 0; x <= 960; x += 8) ctx.lineTo(x, frostMountainY(x));
+  ctx.lineTo(960, WY + 2);
+  ctx.closePath();
+  ctx.clip();
+
+  ctx.fillStyle = snowCol;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(960, 0);
+  for (let x = 960; x >= 0; x -= 8) {
+    const py = frostMountainY(x);
+    const capDepth = Math.max(0, (175 - py) * 0.55);
+    ctx.lineTo(x, py + capDepth);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+export function paintFrostMid(ctx, pal, view) {
+  const isFog = view.weather === 'fog';
+  const pineCol = layerColor('#183049', pal, 0.60, isFog);
+  const snowCol = layerColor('#E6F0FA', pal, 0.65, isFog);
+
+  // Distant snowy shore ridge grounding the 24 pines.
+  ctx.fillStyle = layerColor('#243E58', pal, 0.60, isFog);
+  ctx.beginPath();
+  ctx.moveTo(0, WY + 2);
+  for (let x = 0; x <= 960; x += 16) {
+    ctx.lineTo(x, 244 + Math.sin(x * 0.012) * 8);
+  }
+  ctx.lineTo(960, WY + 2);
+  ctx.closePath();
+  ctx.fill();
+
+  // 24 snowy pines between y 200 and 250 on both sides (§3.9).
+  const rng = createRandom(hashSeed('frostlight', 'pines-24'));
+  for (let i = 0; i < 24; i++) {
+    const x = i < 12 ? rng.range(16, 400) : rng.range(540, 945);
+    const baseY = rng.range(238, 256);
+    const h = rng.range(38, 66);
+    paintPine(ctx, x, baseY, h, pineCol, pal, snowCol);
+  }
+}
+
+export function paintFrostNear(ctx, pal, view) {
+  const bankTop = layerColor('#E6EEF7', pal, 0.85);
+  const bankShade = layerColor('#B5C8DE', pal, 0.85);
+
+  // Soft snowbanks along the far shore (y 240..266).
+  const g = ctx.createLinearGradient(0, 238, 0, 268);
+  g.addColorStop(0, bankTop);
+  g.addColorStop(1, bankShade);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(0, 268);
+  for (let x = 0; x <= 960; x += 20) {
+    const mound = 250 - Math.max(0, Math.sin(x * 0.011 + 0.5) * 10 + Math.cos(x * 0.029) * 4);
+    ctx.lineTo(x, mound);
+  }
+  ctx.lineTo(960, 268);
+  ctx.closePath();
+  ctx.fill();
+
+  // Faint green aurora glow on the snowbanks (§3.6).
+  const a = auroraStrengthAt(view.minute, view.aurora);
+  if (a > 0.02) {
+    ctx.fillStyle = rgba('#5CFFB0', 0.06 * a);
+    ctx.fillRect(0, 236, 960, 34);
+  }
+}
+
+export function paintFrostIce(ctx, water, pal, view) {
+  const night = pal.light < 0.55;
+  const light = 0.45 + 0.55 * pal.light;
+
+  // Soft 20 px light band under the slab bottom (§3.7).
+  const underBand = ctx.createLinearGradient(0, 292, 0, 312);
+  underBand.addColorStop(0, rgba('#8FC0E0', 0.28 * light));
+  underBand.addColorStop(1, rgba('#8FC0E0', 0));
+  ctx.fillStyle = underBand;
+  ctx.fillRect(0, 292, 960, 20);
+
+  // Ice slab across whole width from y 266 to 292 (§3.9).
+  const topCol = night ? '#6F8FB8' : '#DCEEFA';
+  const botCol = night ? '#3F5F88' : '#A9CDE6';
+  const slabGrad = ctx.createLinearGradient(0, 266, 0, 292);
+  slabGrad.addColorStop(0, topCol);
+  slabGrad.addColorStop(1, botCol);
+  ctx.fillStyle = slabGrad;
+  ctx.fillRect(0, 266, 960, 26);
+
+  // Translucent bottom edge & hanging icicles (4..12 px).
+  ctx.fillStyle = rgba('#8FC0E0', 0.50);
+  ctx.fillRect(0, 289, 960, 3);
+  const icRng = createRandom(hashSeed('frostlight', 'icicles'));
+  for (let i = 0; i < 42; i++) {
+    const ix = icRng.range(180, 950);
+    if (water.holes.some((h) => Math.abs(ix - h.x) < 24)) continue;
+    const ih = icRng.range(4, 12);
     ctx.beginPath();
-    ctx.moveTo(x, y);
+    ctx.moveTo(ix - 2.5, 292);
+    ctx.lineTo(ix, 292 + ih);
+    ctx.lineTo(ix + 2.5, 292);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Aurora green reflection tint on ice slab.
+  const a = auroraStrengthAt(view.minute, view.aurora);
+  if (a > 0.02) {
+    ctx.fillStyle = rgba('#5CFFB0', 0.06 * a);
+    ctx.fillRect(0, 266, 960, 26);
+  }
+
+  // 1 px white top highlight at 60%.
+  ctx.fillStyle = 'rgba(255,255,255,0.60)';
+  ctx.fillRect(0, 266, 960, 1);
+
+  // Snow dusting patches on top.
+  const srng = createRandom(hashSeed('frostlight', 'snow-dust'));
+  ctx.fillStyle = rgba(layerColor('#E6EEF7', pal, 0.85), 0.78);
+  for (let i = 0; i < 14; i++) {
+    const sx = srng.range(170, 940);
+    if (water.holes.some((h) => Math.abs(sx - h.x) < 32)) continue;
+    const sw = srng.range(36, 96);
+    ctx.beginPath();
+    ctx.ellipse(sx, 268, sw * 0.5, srng.range(2.2, 4.2), 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 10 thin branching cracks (#7FA6C8 at 60%).
+  const crng = createRandom(hashSeed('frostlight', 'cracks'));
+  ctx.strokeStyle = rgba('#7FA6C8', 0.60);
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < 10; i++) {
+    let cx = crng.range(200, 930);
+    let cy = crng.range(270, 286);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
     for (let s = 0; s < 4; s++) {
-      x += rng.range(-34, 40);
-      y += rng.range(-5, 7);
-      ctx.lineTo(x, y);
+      cx += crng.range(-24, 28);
+      cy += crng.range(-4, 5);
+      ctx.lineTo(cx, cy);
+      if (s === 1) {
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + crng.range(-14, 14), cy + crng.range(-6, 6));
+        ctx.moveTo(cx, cy);
+      }
     }
     ctx.stroke();
   }
-  // Snow drifts on the ice.
-  for (let i = 0; i < 16; i++) {
-    const x = rng.range(230, 940);
-    const w = rng.range(40, 130);
-    ctx.fillStyle = rgba(multiplyLight('#F6FAFE', light), 0.9);
+
+  // Three 36 px elliptical ice holes cut cleanly into the ice surface at x = 330, 560, 800 (§3.9).
+  for (const hole of water.holes) {
+    // Shaved ice mound beside left edge
+    ctx.fillStyle = multiplyLight('#E6F0FA', Math.max(0.55, light));
     ctx.beginPath();
-    ctx.ellipse(x, 270, w / 2, rng.range(4, 8), 0, Math.PI, 0);
+    ctx.ellipse(hole.x - 24, 267, 11, 4.5, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+
+    // Outer frosted ice rim sitting flush on top surface
+    ctx.fillStyle = multiplyLight('#CFE6F5', Math.max(0.55, light));
+    ctx.beginPath();
+    ctx.ellipse(hole.x, 274, 24, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner vertical cut-ice wall (shows slab thickness inside the back edge)
+    ctx.fillStyle = multiplyLight('#7CA6C8', Math.max(0.55, light));
+    ctx.beginPath();
+    ctx.ellipse(hole.x, 274, 19, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dark still water inside the hole
+    ctx.fillStyle = '#0A1F3F';
+    ctx.beginPath();
+    ctx.ellipse(hole.x, 275.5, 17, 4.8, 0, 0, Math.PI * 2);
     ctx.fill();
   }
-  // Holes: dark water ellipses with a pale rim and a light cone below.
-  for (const hole of water.holes) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'screen';
-    const cone = ctx.createLinearGradient(0, 290, 0, 470);
-    cone.addColorStop(0, `rgba(190,230,255,${0.22 * light})`);
-    cone.addColorStop(1, 'rgba(190,230,255,0)');
-    ctx.fillStyle = cone;
+}
+
+export function paintFrostForeground(ctx, pal, view) {
+  const light = 0.42 + 0.58 * pal.light;
+  const night = pal.light < 0.60;
+  const t = view.animTime;
+
+  // Ice hut at x 20..110 on the ice (y 266) (§3.9).
+  ctx.save();
+  ctx.translate(20, 266);
+  // Chimney + rising grey smoke puffs (20% alpha)
+  ctx.fillStyle = multiplyLight('#5A4234', light);
+  ctx.fillRect(66, -74, 10, 22);
+  for (let i = 0; i < 4; i++) {
+    const ph = (t * 0.16 + i * 0.25) % 1;
+    ctx.fillStyle = `rgba(220,226,236,${(0.22 * (1 - ph)).toFixed(3)})`;
     ctx.beginPath();
-    ctx.moveTo(hole.x - 26, 292);
-    ctx.lineTo(hole.x + 26, 292);
-    ctx.lineTo(hole.x + 74, 470);
-    ctx.lineTo(hole.x - 74, 470);
-    ctx.closePath();
+    ctx.arc(71 + ph * 22, -78 - ph * 34, 4 + ph * 8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Wooden walls #6B4A35 with plank seams
+  ctx.fillStyle = multiplyLight('#6B4A35', light);
+  ctx.fillRect(4, -46, 82, 46);
+  ctx.strokeStyle = rgba(multiplyLight('#4A3226', light), 0.7);
+  ctx.lineWidth = 1.4;
+  for (let wy = -36; wy < 0; wy += 10) {
+    ctx.beginPath(); ctx.moveTo(4, wy); ctx.lineTo(86, wy); ctx.stroke();
+  }
+  // Roof #4A3226 with snow cap
+  ctx.fillStyle = multiplyLight('#4A3226', light);
+  ctx.beginPath();
+  ctx.moveTo(-4, -44); ctx.lineTo(45, -72); ctx.lineTo(94, -44);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = layerColor('#E6EEF7', pal, 0.85);
+  ctx.beginPath();
+  ctx.moveTo(-6, -45); ctx.lineTo(45, -75); ctx.lineTo(96, -45);
+  ctx.lineTo(88, -42); ctx.lineTo(45, -67); ctx.lineTo(2, -42);
+  ctx.closePath();
+  ctx.fill();
+  // Door
+  ctx.fillStyle = multiplyLight('#4A3226', light);
+  ctx.fillRect(54, -32, 18, 32);
+  // Warm window #FFB75E (glow radius 60 at 50% at night)
+  ctx.fillStyle = night ? '#FFB75E' : multiplyLight('#BFE0EE', light);
+  ctx.fillRect(18, -32, 20, 18);
+  ctx.strokeStyle = multiplyLight('#3E281E', light);
+  ctx.lineWidth = 2;
+  ctx.strokeRect(18, -32, 20, 18);
+  ctx.beginPath();
+  ctx.moveTo(28, -32); ctx.lineTo(28, -14);
+  ctx.moveTo(18, -23); ctx.lineTo(38, -23);
+  ctx.stroke();
+  if (night) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const glow = ctx.createRadialGradient(28, -23, 2, 28, -23, 60);
+    glow.addColorStop(0, 'rgba(255,183,94,0.50)');
+    glow.addColorStop(1, 'rgba(255,183,94,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(28, -23, 60, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
-    ctx.fillStyle = multiplyLight('#DFF0FC', light);
-    ctx.beginPath();
-    ctx.ellipse(hole.x, 280, 34, 11, 0, 0, Math.PI * 2);
-    ctx.fill();
-    const waterGrad = ctx.createRadialGradient(hole.x, 278, 3, hole.x, 280, 30);
-    waterGrad.addColorStop(0, multiplyLight('#1D4A7A', light + 0.25));
-    waterGrad.addColorStop(1, multiplyLight('#0A1F3F', light + 0.2));
-    ctx.fillStyle = waterGrad;
-    ctx.beginPath();
-    ctx.ellipse(hole.x, 280, 29, 8.6, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.ellipse(hole.x, 280, 29, 8.6, 0, Math.PI * 1.05, Math.PI * 1.75);
-    ctx.stroke();
   }
+  ctx.restore();
 }

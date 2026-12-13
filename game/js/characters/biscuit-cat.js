@@ -64,7 +64,7 @@ export function drawBiscuit(ctx, x, groundY, opts = {}) {
     ctx.beginPath();
     ctx.arc(0, -6, 13, 0.2 * Math.PI, 0.9 * Math.PI);
     ctx.stroke();
-    drawHead(ctx, 10, -10, fur, cream, stripeCol, outlineCol, true, false, light, charLight, rim);
+    drawHead(ctx, 10, -10, fur, cream, stripeCol, outlineCol, true, false, light, charLight, rim, animTime);
     ctx.fillStyle = 'rgba(255,244,220,0.75)';
     for (let i = 0; i < 3; i++) {
       const ph = (animTime * 0.24 + i * 0.33) % 1;
@@ -147,11 +147,11 @@ export function drawBiscuit(ctx, x, groundY, opts = {}) {
     ctx.fill();
   }
 
-  drawHead(ctx, 6, -27, fur, cream, stripeCol, outlineCol, false, alert, light, charLight, rim);
+  drawHead(ctx, 6, -27, fur, cream, stripeCol, outlineCol, false, alert, light, charLight, rim, animTime);
   ctx.restore();
 }
 
-function drawHead(ctx, hx, hy, fur, cream, stripeCol, outlineCol, asleep, alert, light, charLight, rim) {
+function drawHead(ctx, hx, hy, fur, cream, stripeCol, outlineCol, asleep, alert, light, charLight, rim, animTime = 0) {
   const earLift = alert ? -2 : 0;
   ctx.save();
   ctx.translate(hx, hy);
@@ -207,8 +207,8 @@ function drawHead(ctx, hx, hy, fur, cream, stripeCol, outlineCol, asleep, alert,
   ctx.fill();
 
   // Eyes (5.5,-28) & (10.5,-28) -> local (-0.5,-1) & (4.5,-1).
-  const blink = !asleep && (Math.floor(Date.now() * 0) === 0) && false; // driven cleanly by caller if needed
-  if (asleep) {
+  const blink = !asleep && (animTime % 5.4) > 5.28;
+  if (asleep || blink) {
     ctx.strokeStyle = '#2B2B35';
     ctx.lineWidth = 1.4;
     for (const ex of [-0.5, 4.5]) {

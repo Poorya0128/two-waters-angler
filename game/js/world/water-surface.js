@@ -1,113 +1,95 @@
-// The water surface line, ripples, sparkle, rain rings and depth ticks.
+// Open-water surface wave line, ripples, and calm horizontal dashes (§3.7).
 import { WY } from '../data/waters.js';
 import { rgba } from '../core/color-kit.js';
 import { createRandom, hashSeed } from '../core/seeded-random.js';
-import { clamp } from '../core/math-kit.js';
-import { canvasFont } from '../core/font-loader.js';
+
+const RIPPLE_DASHES = (() => {
+  const rng = createRandom(hashSeed('wrenwater', 'surface-dashes'));
+  const arr = [];
+  for (let i = 0; i < 42; i++) {
+    const dy = rng.range(6, 105);
+    arr.push({
+      x: rng.range(20, 940),
+      dy,
+      w: rng.range(8, 26) * (1 - dy / 190),
+      alpha: rng.range(0.06, 0.20),
+      speed: rng.range(3, 9) * (i % 2 ? 1 : -1),
+      phase: rng.range(0, 6.28),
+    });
+  }
+  return arr;
+})();
+
+const RAIN_RINGS = (() => {
+  const rng = createRandom(hashSeed('wrenwater', 'rain-rings'));
+  const arr = [];
+  for (let i = 0; i < 18; i++) {
+    arr.push({
+      x: rng.range(30, 940),
+      offset: rng.next(),
+      dy: rng.range(1, 5),
+    });
+  }
+  return arr;
+})();
 
 export function surfaceOffsetAt(x, animTime, weather) {
-  const amp = weather === 'storm' ? 3.2 : weather === 'breezy' ? 1.8 : 1.0;
-  return Math.sin(x * 0.045 + animTime * 2.1) * amp * 0.55
-    + Math.sin(x * 0.013 - animTime * 1.3) * amp * 0.45;
+  const wave = weather === 'storm' ? 2.2 : weather === 'breezy' ? 1.5 : 1.0;
+  const a1 = 1.6 * wave;
+  const a2 = 0.9 * wave;
+  return a1 * Math.sin(0.021 * x + 1.3 * animTime) + a2 * Math.sin(0.053 * x - 0.9 * animTime);
 }
 
 export function paintSurface(ctx, water, pal, view) {
-  if (water.id === 'frostlight') return; // ice painter owns the surface
+  if (water.id === 'frostlight') return;
   const t = view.animTime;
-  // Bright surface band.
+
+  // Bright surface line (rim colour 70% alpha, 2 px) + darker crest below (water deep 25%).
+  ctx.save();
+  ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(0, WY + surfaceOffsetAt(0, t, view.weather));
   for (let x = 8; x <= 960; x += 8) ctx.lineTo(x, WY + surfaceOffsetAt(x, t, view.weather));
-  ctx.strokeStyle = rgba(pal.haze, 0.85);
-  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = rgba(pal.rim, 0.70);
+  ctx.lineWidth = 2;
   ctx.stroke();
+
   ctx.beginPath();
-  ctx.moveTo(0, WY + 5 + surfaceOffsetAt(0, t + 0.4, view.weather));
-  for (let x = 8; x <= 960; x += 8) ctx.lineTo(x, WY + 5 + surfaceOffsetAt(x, t + 0.4, view.weather));
-  ctx.strokeStyle = rgba(pal.horizon, 0.35);
-  ctx.lineWidth = 3;
+  ctx.moveTo(0, WY + 1.5 + surfaceOffsetAt(0, t, view.weather));
+  for (let x = 8; x <= 960; x += 8) ctx.lineTo(x, WY + 1.5 + surfaceOffsetAt(x, t, view.weather));
+  ctx.strokeStyle = rgba(water.colors.deep, 0.25);
+  ctx.lineWidth = 1.5;
   ctx.stroke();
-  // Drifting ripple dashes below the surface.
-  const rng = createRandom(hashSeed('ripples', water.id, Math.floor(t * 1.5)));
-  ctx.lineCap = 'round';
-  for (let i = 0; i < 60; i++) {
-    const x = rng.range(6, 954);
-    const y = WY + rng.range(8, 120);
-    const w = rng.range(7, 26) * (1 - (y - WY) / 260);
-    ctx.strokeStyle = rgba(pal.haze, rng.range(0.05, 0.22) * (0.4 + pal.light * 0.6));
-    ctx.lineWidth = 1.6;
+
+  // Gentle horizontal surface dashes fading with distance/depth.
+  for (const d of RIPPLE_DASHES) {
+    const x = ((d.x + Math.sin(t * 0.4 + d.phase) * 14) % 940 + 940) % 940 + 10;
+    const y = WY + d.dy;
+    const a = d.alpha * (0.45 + 0.55 * pal.light);
+    ctx.strokeStyle = rgba(pal.haze, a);
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.moveTo(x - w / 2, y);
-    ctx.lineTo(x + w / 2, y);
+    ctx.moveTo(x - d.w * 0.5, y);
+    ctx.lineTo(x + d.w * 0.5, y);
     ctx.stroke();
   }
-  // Sparkle glints.
-  if (pal.light > 0.55 && view.weather !== 'storm') {
-    const srng = createRandom(hashSeed('sparkle', Math.floor(t * 3)));
-    for (let i = 0; i < 34; i++) {
-      const x = srng.range(150, 950);
-      const y = WY + srng.range(1, 26);
-      const a = srng.range(0.25, 0.85) * clamp(pal.light, 0, 1);
-      ctx.fillStyle = `rgba(255,250,230,${a.toFixed(3)})`;
+
+  // Rain drop ripple rings on drizzle/storm.
+  if (view.weather === 'drizzle' || view.weather === 'storm') {
+    const count = view.weather === 'storm' ? 18 : 8;
+    const rate = view.weather === 'storm' ? 1.4 : 0.9;
+    for (let i = 0; i < count; i++) {
+      const rr = RAIN_RINGS[i];
+      const p = (t * rate + rr.offset) % 1;
+      const rx = 4 + p * 34;
+      const ry = rx * 0.28;
+      const y = WY + rr.dy + surfaceOffsetAt(rr.x, t, view.weather) * 0.5;
+      ctx.strokeStyle = `rgba(244,249,255,${(0.55 * (1 - p)).toFixed(3)})`;
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.ellipse(x, y, srng.range(2, 6), 1.1, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.ellipse(rr.x, y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
     }
-  }
-  if (view.weather === 'drizzle') paintRainRings(ctx, pal, t);
-}
-
-function paintRainRings(ctx, pal, t) {
-  const rng = createRandom(hashSeed('rainrings', Math.floor(t * 2.4)));
-  for (let i = 0; i < 26; i++) {
-    const x = rng.range(10, 950);
-    const phase = rng.next();
-    const r = 2 + phase * 9;
-    ctx.strokeStyle = rgba(pal.haze, 0.4 * (1 - phase));
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.ellipse(x, WY + 2, r * 1.7, r * 0.42, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-}
-
-export function paintDepthTicks(ctx, pal) {
-  ctx.save();
-  ctx.font = canvasFont('condensed', 600, 13);
-  ctx.textAlign = 'left';
-  for (let d = 2; d <= 10; d += 2) {
-    const y = WY + 34 * d;
-    ctx.strokeStyle = 'rgba(255,244,220,0.16)';
-    ctx.lineWidth = 1;
-    ctx.setLineDash([3, 7]);
-    ctx.beginPath();
-    ctx.moveTo(196, y);
-    ctx.lineTo(952, y);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(255,244,220,0.5)';
-    ctx.fillText(`${d} m`, 168, y + 4);
-  }
-  ctx.restore();
-}
-
-export function paintZoneLabels(ctx, water, pal) {
-  ctx.save();
-  ctx.font = canvasFont('condensed', 800, 13);
-  ctx.textAlign = 'center';
-  for (const zone of water.zones) {
-    const cx = (zone.x0 + zone.x1) / 2;
-    const label = zone.name.toUpperCase();
-    const w = ctx.measureText(label).width + 22;
-    ctx.fillStyle = 'rgba(10,16,30,0.42)';
-    ctx.beginPath();
-    ctx.roundRect(cx - w / 2, 634, w, 22, 11);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(201,164,90,0.5)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255,244,220,0.92)';
-    ctx.fillText(label, cx, 649);
   }
   ctx.restore();
 }

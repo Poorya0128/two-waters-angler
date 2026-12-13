@@ -23,8 +23,10 @@ import { createParticles } from './world/particle-layer.js';
 import { drawWren, rodGeometry } from './characters/wren-angler.js';
 import { drawBiscuit } from './characters/biscuit-cat.js';
 import { drawOttilie } from './characters/ottilie-otter.js';
+import { FISH_LOOKS } from './fish/fish-looks.js';
 import { drawFish, fishBounds, fishLengthPx } from './fish/fish-painter.js';
 import { SPECIES, speciesById } from './data/species-roster.js';
+import { sunMoonAt } from './world/palette-clock.js';
 import { canvasFont } from './core/font-loader.js';
 import { createAmbientSchool } from './fish/ambient-school.js';
 import { createSoundEngine } from './audio/sound-engine.js';
@@ -74,12 +76,16 @@ const game = createGameState({
 if (params.get('water') && game.state.unlockedWaters.includes(params.get('water'))) {
   game.state.waterId = params.get('water');
 }
+if (params.get('water') && photo === 'look') {
+  game.state.waterId = params.get('water');
+}
 if (params.get('minute')) game.setClock(Number(params.get('minute')));
 if (params.get('weather')) game.setWeather(game.state.waterId, params.get('weather'));
+if (params.get('aurora') === '1') game.setAurora(true);
 
 const session = createFishingSession({ bus, rng: game.rng, getState: () => game });
 const reader = createFloatReader();
-const particles = createParticles();
+const particles = createParticles(seed);
 const camera = createStageCamera();
 const sound = createSoundEngine(() => game.state.settings);
 let school = createAmbientSchool(game.water, seed);
@@ -87,7 +93,8 @@ let school = createAmbientSchool(game.water, seed);
 let screen = 'title';
 let overlay = null;
 let animTime = 0;
-let endDayArmed = false;
+let endDayArmTimer = 0;
+let coinSoundTimer = 0;
 let lastCatchResult = null;
 let idleTime = 0;
 let lastPointer = { x: 480, y: 344 };
@@ -301,8 +308,8 @@ bus.on('show-card', () => {
     toasts.push(TOASTS.newSpecies, 'good');
     announcer.say(`New species: ${session.fish.name}.`);
   }
-  particles.coinFlight(730, 200, 1120, 560, 9);
-  window.setTimeout(() => sound.play('coin'), 650);
+  particles.coinFlight(730, 200, 1120, 560, 8);
+  coinSoundTimer = 0.65;
   game.save();
 });
 bus.on('card-done', () => { catchCard.hide(); journal.invalidate(); });
@@ -353,11 +360,10 @@ function handleKeys(frame) {
         toasts.push(`Time passes — ${periodAt(game.state.minute)}.`, 'info');
       }
     } else if (pressed.has('endDay')) {
-      if (endDayArmed) { endDayArmed = false; endDay(); }
+      if (endDayArmTimer > 0) { endDayArmTimer = 0; endDay(); }
       else {
-        endDayArmed = true;
+        endDayArmTimer = 3.0;
         toasts.push(TOASTS.endDayConfirm, 'warning');
-        window.setTimeout(() => { endDayArmed = false; }, 3000);
       }
     } else if (pressed.has('lureNext') || pressed.has('lurePrev')) {
       cycleLure(pressed.has('lureNext') ? 1 : -1);
@@ -420,6 +426,14 @@ function headlineFor() {
 function update(dt) {
   animTime += dt;
   idleTime += dt;
+  if (endDayArmTimer > 0) endDayArmTimer = Math.max(0, endDayArmTimer - dt);
+  if (coinSoundTimer > 0) {
+    coinSoundTimer -= dt;
+    if (coinSoundTimer <= 0) {
+      coinSoundTimer = 0;
+      sound.play('coin');
+    }
+  }
   if (!demoActive && idleTime > 40 && screen === 'title' && !photo) {
     demoActive = true;
     demo = createDemoAngler(session, game.rng);
@@ -442,6 +456,17 @@ function update(dt) {
       || Math.abs(frame.pointer.y - lastPointer.y) > 2;
     lastPointer = { x: frame.pointer.x, y: frame.pointer.y };
     session.update(dt, frame);
+    if (session.phase === 'fighting' && session.fight) {
+      const ro = session.readout();
+      const fx = distToX(clamp(ro.distance, 2.4, 42));
+      const fy = depthToY(clamp(session.depthM, 0.6, 9));
+      if (ro.leaping && Math.floor(animTime * 20) !== Math.floor((animTime - dt) * 20)) {
+        particles.splash(fx, WY + 64, 0.5);
+      }
+      if ((ro.mood === 'run' || ro.mood === 'shake') && Math.floor(animTime * 10) !== Math.floor((animTime - dt) * 10)) {
+        particles.bubbles(fx + 14, fy, 2);
+      }
+    }
     // Float reader sampling for the trace.
     const takePhase = session.phase === 'take'
       ? clamp(session.takeElapsed / Math.max(0.01, session.window), 0, 1) : null;
@@ -455,7 +480,7 @@ function update(dt) {
       powerMeter.hide();
     }
     const [main, hint] = headlineFor();
-    if (main) headline.show(main, hint);
+    if (main && session.phase !== 'card') headline.show(main, hint);
     else headline.hide();
     topBar.update(game, session);
     bottomBar.update(game, session);
@@ -474,34 +499,44 @@ function update(dt) {
 function rodPose() {
   const phase = session.phase;
   const winter = game.state.waterId === 'frostlight';
-  const base = winter ? { x: 296, y: 268 } : { x: 150, y: 268 };
-  let angle = -0.55;
-  let bend = 0.06;
+  const isTitle = screen === 'title';
+  const base = isTitle ? { x: 196, y: 270 }
+    : winter ? { x: 150, y: 266 } : { x: 120, y: 268 };
+  const deg = (d) => (d * Math.PI) / 180;
+  let angle = deg(-52);
+  let bendPx = 0;
   let lean = 0;
   let mood = 'calm';
+  if (isTitle) {
+    angle = deg(-14);
+    return { base, angle, bendPx: 0, lean: 0, mood: 'calm', winter: false, seated: true, bucket: false, reeling: false };
+  }
+  let reeling = false;
   if (phase === 'charging') {
-    angle = -0.55 - session.power * 0.85;
-    bend = session.power * 0.5;
+    angle = deg(-52 - session.power * 63);
+    bendPx = session.power * 10;
   } else if (phase === 'flight') {
-    angle = 0.25;
-    bend = 0.2;
+    angle = deg(-28);
+    bendPx = 4;
   } else if (phase === 'waiting' || phase === 'interested' || phase === 'sinking') {
-    angle = -0.32 + Math.sin(animTime * 1.4) * 0.02;
+    angle = deg(-42) + Math.sin(animTime * 1.4) * 0.015;
+    bendPx = 3;
   } else if (phase === 'take') {
-    angle = -0.75;
-    bend = 0.35;
+    angle = deg(-50);
+    bendPx = 10;
     mood = 'excited';
   } else if (phase === 'fighting') {
     const readout = session.readout();
-    angle = -0.35 - readout.tension * 0.55;
-    bend = readout.tension * 0.95;
     lean = readout.lean;
+    angle = lean < -0.2 ? deg(-72) : lean > 0.2 ? deg(-50) : deg(-62);
+    bendPx = 6 + 40 * readout.tension;
+    reeling = Boolean(readout.reeling);
     mood = readout.tension > 0.85 ? 'strained' : 'excited';
   } else if (phase === 'landing' || phase === 'card') {
-    angle = -0.9;
-    mood = 'excited';
+    angle = deg(-60);
+    mood = 'cheer';
   }
-  return { base, angle, bend, lean, mood, winter };
+  return { base, angle, bendPx, lean, mood, winter, seated: false, bucket: winter, reeling };
 }
 
 function renderParade(ctx) {
@@ -560,145 +595,219 @@ function render() {
     return;
   }
   if (screen === 'shop') {
-    paintShopInterior(ctx, game.state.minute, animTime, game.weather);
+    paintShopInterior(ctx, game.state.minute, animTime, game.weather, {
+      waterId: game.state.waterId,
+      renderWindow(octx, wId, min, wthr, t) {
+        composeScene(octx, {
+          water: waterById(wId), minute: min, weather: wthr,
+          aurora: false, animTime: t, photo: true, reduceMotion: true,
+        });
+      },
+    });
     return;
   }
-  // Stage scenes: title, fishing, ledger backdrop.
-  const stageMinute = screen === 'title' ? 1120 : game.state.minute;
-  const stageWeather = screen === 'title' ? 'breezy' : game.weather;
+  const stageMinute = screen === 'title' ? 350 : (screen === 'ledger' ? 1290 : game.state.minute);
+  const stageWeather = screen === 'title' ? 'fog' : game.weather;
+  const tNow = photo ? 12 : animTime;
+  const isFullStage = screen !== 'fishing' || photo === 'look';
   ctx.save();
-  if (screen === 'fishing') ctx.translate(0, 64);
-  else { ctx.translate(0, -40); ctx.scale(1280 / 960, 1280 / 960); }
+  if (!isFullStage) ctx.translate(0, 64);
+  else { ctx.translate(0, -43); ctx.scale(1280 / 960, 1280 / 960); }
   ctx.beginPath();
   ctx.rect(0, 0, 960, 664);
   ctx.clip();
   if (screen === 'fishing') camera.apply(ctx, animTime);
+
   const pose = rodPose();
-  const geo = rodGeometry(
-    { x: pose.base.x, y: pose.base.y - (pose.winter ? 18 : 0) },
-    pose.angle, 165,
-  );
+  const body = sunMoonAt(stageMinute);
+  const lightSide = body.x >= pose.base.x ? 1 : -1;
+  const readout = session.fight ? session.readout() : null;
+  const fightDist = readout ? clamp(readout.distance, 2.4, 42) : 20;
+  const fightX = distToX(fightDist);
+  let fightY = depthToY(clamp(session.depthM, 0.6, 9));
+  let fightAngle = 0;
+  if (readout && readout.mood === 'roll') fightY = WY + 26;
+  if (readout && readout.leaping) {
+    const k = 1 - session.fight.leaping / 0.85;
+    fightY = WY - Math.sin(k * Math.PI) * 92;
+    fightAngle = (k - 0.5) * 1.5 * session.fight.runDir;
+  }
+  const fishMouthPos = session.fight ? { x: fightX, y: fightY } : null;
   const floatOffset = reader.history.length
     ? reader.history[reader.history.length - 1] : { dy: 0, dx: 0 };
+  const floatPos = session.phase === 'flight'
+    ? session.flight.pos
+    : { x: session.castX + floatOffset.dx, y: WY + floatOffset.dy };
+  const lurePos = session.phase === 'flight' ? null : {
+    x: session.castX + floatOffset.dx * 0.6,
+    y: depthToY(session.lureDepthNow || session.depthM),
+  };
+  const pullTarget = session.phase === 'fighting' ? fishMouthPos : floatPos;
+  const rodGeo = rodGeometry(pose.base, pose.angle, 150, pose.bendPx, pullTarget);
   const showTackle = screen === 'fishing'
     && ['flight', 'sinking', 'waiting', 'interested', 'take', 'fighting', 'landing', 'skitter', 'reeling-in'].includes(session.phase);
+  const catchTails = game.state.ledger.catches.slice(-3).map((c) => {
+    const lk = FISH_LOOKS[c.speciesId];
+    return lk ? lk.fin : '#C98A3A';
+  });
+
+  const drawActiveLine = (c, pal, part) => {
+    if (!showTackle) return;
+    drawLineAndFloat(c, {
+      rodTip: rodGeo.tip,
+      floatPos,
+      lurePos,
+      fishPos: fishMouthPos,
+      lineId: game.state.equipped.line,
+      floatId: game.state.equipped.float,
+      lureId: game.state.equipped.lure,
+      phase: session.phase,
+      tension: readout ? readout.tension : 0,
+      tautness: session.phase === 'interested' || session.phase === 'take' ? 0.6 : 0.2,
+      vibOffset: Math.sin(tNow * 60) * 2,
+      floatTilt: session.phase === 'take' && session.fish && session.fish.handId === 'lift'
+        ? clamp(session.takeElapsed / Math.max(0.01, session.window), 0, 1) * 1.15 : 0,
+      takeFlash: session.phase === 'take',
+      part,
+    }, pal, tNow);
+  };
+
   composeScene(ctx, {
     water: game.water,
     minute: stageMinute,
     weather: stageWeather,
     aurora: game.state.aurora,
-    animTime: photo ? 12 : animTime,
+    animTime: tNow,
     photo: Boolean(photo),
     reduceMotion: game.state.settings.reduceMotion,
+    windSide: game.state.windSide,
+    pixelScale,
+    catchTails,
   }, {
     ambientFish(c, pal) {
-      school.draw(c, pal, photo ? 12 : animTime);
+      school.draw(c, pal, tNow);
     },
-    actors(c, pal) {
-      const light = 0.55 + pal.light * 0.55;
-      const rod = tackleById(game.state.equipped.rod);
-      const reel = tackleById(game.state.equipped.reel);
-      drawWren(c, pose.base, {
-        rodAngle: pose.angle, bend: pose.bend, winter: pose.winter,
-        seated: pose.winter, animTime: photo ? 12 : animTime,
-        mood: pose.mood, light, lean: pose.lean,
-        rodColor: rod.blank, reelColor: reel.color, rodLength: 165,
-      });
-      const catMood = session.phase === 'fighting' || session.phase === 'landing'
-        ? 'excited' : periodAt(stageMinute) === 'night' ? 'sleep' : 'sit';
-      if (pose.winter) drawBiscuit(c, 262, 272, { animTime: photo ? 12 : animTime, mood: catMood, light });
-      else drawBiscuit(c, 96, 264, { animTime: photo ? 12 : animTime, mood: catMood, light });
-      // Approaching fish under the float.
+    underwaterActive(c, pal) {
       if (session.approach && session.fish && screen === 'fishing') {
         const t = clamp(session.approach.t / 2.2, 0, 1);
         const fx = session.castX + (1 - t) * 130;
-        const fy = depthToY(session.depthM) + Math.sin(animTime * 2.2) * 5;
+        const fy = depthToY(session.depthM) + Math.sin(tNow * 2.2) * 5;
         drawFish(c, session.fish, {
           x: fx, y: fy, lengthPx: fishLengthPx(session.weightLb, session.fish),
-          facing: -1, bend: animTime * 4.4, light: 0.6 + pal.light * 0.45,
-          alpha: 0.92, rim: pal.rim,
+          facing: -1, bend: tNow * 4.4, light: 0.6 + pal.light * 0.45,
+          alpha: 0.94, rim: pal.rim, auroraOn: game.state.aurora,
           mood: session.phase === 'take' ? 'take' : 'swim',
         });
       }
+      if (screen === 'fishing' && session.fight && session.fish && (!readout || !readout.leaping)) {
+        const depthFrac = clamp((fightY - WY) / 360, 0, 1);
+        drawFish(c, session.fish, {
+          x: fightX, y: fightY, lengthPx: fishLengthPx(session.weightLb, session.fish),
+          facing: session.fight.mood === 'run' ? session.fight.runDir : -1,
+          bend: tNow * (readout.mood === 'shake' ? 11 : 6.5),
+          bendAmp: readout.mood === 'run' ? 0.11 : 0.06,
+          light: 0.65 + pal.light * 0.45, rim: pal.rim, angle: fightAngle,
+          rollSquash: readout.mood === 'roll',
+          tintColor: game.water.colors.deep, tintAlpha: 0.25 * depthFrac,
+          auroraOn: game.state.aurora,
+          mood: readout.mood === 'shake' ? 'shake' : 'swim',
+        });
+      }
+      drawActiveLine(c, pal, 'underwater');
     },
-    lineAndFloat(c, pal) {
-      if (!showTackle) return;
-      const floatPos = session.phase === 'flight'
-        ? session.flight.pos
-        : {
-          x: session.castX + floatOffset.dx,
-          y: WY + floatOffset.dy,
-        };
-      const lurePos = session.phase === 'flight' ? null : {
-        x: session.castX + floatOffset.dx * 0.6,
-        y: depthToY(session.lureDepthNow || session.depthM),
-      };
-      drawLineAndFloat(c, {
-        rodTip: geo.tip, floatPos, lurePos,
-        lineId: game.state.equipped.line,
-        floatId: game.state.equipped.float,
-        lureId: game.state.equipped.lure,
-        phase: session.phase,
-        floatTilt: session.phase === 'take' && session.fish && session.fish.handId === 'lift'
-          ? clamp(session.takeElapsed / session.window, 0, 1) * 1.35 : 0,
-        takeFlash: session.phase === 'take',
-      }, pal, photo ? 12 : animTime);
-      // Aim ring.
-      if (session.phase === 'ready' || session.phase === 'charging') {
+    surfaceMarks(c, pal) {
+      drawActiveLine(c, pal, 'surface');
+      if (screen === 'fishing' && (session.phase === 'ready' || session.phase === 'charging')) {
         const ax = distToX(session.aimDist);
-        c.strokeStyle = 'rgba(255,231,163,0.9)';
+        const pulse = game.state.settings.reduceMotion ? 0 : Math.sin(tNow * 3) * 2.5;
+        c.strokeStyle = 'rgba(255,231,163,0.92)';
         c.lineWidth = 2.2;
         c.beginPath();
-        c.ellipse(ax, WY + 2, 26 + Math.sin(animTime * 3) * 3, 7, 0, 0, Math.PI * 2);
+        c.ellipse(ax, WY + 2, 24 + pulse, 6.8, 0, 0, Math.PI * 2);
         c.stroke();
         c.fillStyle = 'rgba(255,231,163,0.95)';
         c.font = canvasFont('condensed', 800, 14);
         c.textAlign = 'center';
-        c.fillText(`${session.aimDist.toFixed(0)} m`, ax, WY - 16);
-      }
-      if (session.phase === 'take') {
-        c.fillStyle = '#E0475B';
-        c.font = canvasFont('condensed', 800, 34);
-        c.textAlign = 'center';
-        c.fillText('!', floatPos.x, floatPos.y - 34 - Math.sin(animTime * 10) * 3);
+        c.fillText(`${session.aimDist.toFixed(0)} m`, ax, WY - 14);
       }
     },
-    fightFish(c, pal) {
-      if (screen !== 'fishing' || !session.fight || !session.fish) return;
-      const fight = session.fight;
-      const readout = session.readout();
-      const fx = distToX(clamp(fight.distance, 2.4, 42));
-      let fy = depthToY(clamp(session.depthM, 0.6, 9));
-      let angle = 0;
-      if (readout.mood === 'roll') fy = WY + 26;
-      if (readout.leaping) {
-        const k = 1 - fight.leaping / 0.85;
-        fy = WY - Math.sin(k * Math.PI) * 92;
-        angle = (k - 0.5) * 1.5 * fight.runDir;
-        if (Math.random() < 0.4) particles.splash(fx, WY + 64, 0.5);
-      }
-      drawFish(c, session.fish, {
-        x: fx, y: fy, lengthPx: fishLengthPx(session.weightLb, session.fish),
-        facing: fight.mood === 'run' ? fight.runDir : -1,
-        bend: animTime * (readout.mood === 'shake' ? 11 : 6),
-        light: 0.65 + pal.light * 0.45, rim: pal.rim, angle,
-        mood: readout.mood === 'shake' ? 'shake' : 'swim',
+    actors(c, pal) {
+      const rod = tackleById(game.state.equipped.rod);
+      const reel = tackleById(game.state.equipped.reel);
+      drawWren(c, pose.base, {
+        rodAngle: pose.angle, bendPx: pose.bendPx, pullPoint: pullTarget,
+        winter: pose.winter, seated: pose.seated, bucket: pose.bucket,
+        animTime: tNow, mood: pose.mood, light: pal.light, lean: pose.lean,
+        rodColor: rod.blank, rodWrapColor: rod.wraps, reelColor: reel.color,
+        rodLength: 150, showRod: pose.mood !== 'cheer',
+        reeling: pose.reeling, rim: pal.rim, lightSide,
+        starlitGlow: rod.id === 'starlit-spey',
       });
-      if (readout.mood === 'shake' && Math.random() < 0.3) {
-        particles.bubbles(fx + 30, fy, 2);
+      const catMood = session.phase === 'fighting' || session.phase === 'landing'
+        ? 'excited' : session.phase === 'take' ? 'take'
+        : periodAt(stageMinute) === 'night' && screen !== 'title' ? 'sleep' : 'sit';
+      if (pose.winter) {
+        drawBiscuit(c, 96, 266, { animTime: tNow, mood: catMood, light: pal.light, winter: true, basket: true, rim: pal.rim });
+      } else {
+        drawBiscuit(c, 196, 268, { animTime: tNow, mood: catMood, light: pal.light, rim: pal.rim });
+      }
+    },
+    aboveLine(c, pal) {
+      drawActiveLine(c, pal, 'above');
+    },
+    airFish(c, pal) {
+      if (screen === 'fishing' && session.fight && session.fish && readout && readout.leaping) {
+        drawFish(c, session.fish, {
+          x: fightX, y: fightY, lengthPx: fishLengthPx(session.weightLb, session.fish),
+          facing: session.fight.runDir, bend: tNow * 10, bendAmp: 0.10,
+          light: 0.72 + pal.light * 0.35, rim: pal.rim, angle: fightAngle,
+          auroraOn: game.state.aurora, mood: 'swim',
+        });
+      }
+      // Landed fish lying beside Wren during showcase / card (§3.18 step 27, §8.1 scene 4).
+      if (screen === 'fishing' && session.phase === 'card' && session.fish) {
+        const lx = pose.winter ? 215 : 165;
+        const ly = pose.winter ? 260 : 262;
+        const len = Math.min(130, fishLengthPx(session.weightLb, session.fish));
+        drawFish(c, session.fish, {
+          x: lx, y: ly, lengthPx: len, facing: -1, bend: 0.2, bendAmp: 0.02,
+          light: Math.max(0.65, pal.light), rim: pal.rim, auroraOn: game.state.aurora,
+        });
       }
     },
     particles(c) {
-      // Particles live in screen space; shift them into stage space.
       c.save();
       c.translate(0, -64);
-      particles.draw(c);
+      particles.draw(c, game.state.settings.reduceMotion);
       c.restore();
+    },
+    takeMark(c) {
+      if (screen !== 'fishing' || session.phase !== 'take') return;
+      const showMark = game.state.settings.learnerMarks === 'always'
+        || (game.state.settings.learnerMarks === 'auto' && game.state.day <= 2);
+      if (!showMark) return;
+      const mx = floatPos.x;
+      const my = floatPos.y - 34;
+      const g = c.createRadialGradient(mx, my, 2, mx, my, 22);
+      g.addColorStop(0, 'rgba(245,197,66,0.65)');
+      g.addColorStop(1, 'rgba(245,197,66,0)');
+      c.fillStyle = g;
+      c.beginPath(); c.arc(mx, my, 22, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#F5C542';
+      c.strokeStyle = '#9C6B12';
+      c.lineWidth = 1.6;
+      c.beginPath(); c.arc(mx, my, 11, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.fillStyle = '#2B2118';
+      c.font = canvasFont('serif', 400, 18);
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText('!', mx, my + 1);
+      c.textBaseline = 'alphabetic';
     },
   });
   ctx.restore();
   if (screen === 'ledger') {
-    ctx.fillStyle = 'rgba(8,10,20,0.55)';
+    ctx.fillStyle = 'rgba(8,10,20,0.45)';
     ctx.fillRect(0, 0, 1280, 800);
   }
 }
@@ -765,7 +874,7 @@ function setupPhoto() {
       newStamps: entry.newStamps, prevBest: 0,
     };
     catchCard.show(game, session, lastCatchResult);
-    headline.show('THE LANTERNJAW RISES', 'a legend from the Black Deep');
+    headline.hide();
     reader.reset();
     for (let i = 0; i < 90; i++) {
       reader.sample({
@@ -776,6 +885,12 @@ function setupPhoto() {
     topBar.update(game, session);
     bottomBar.update(game, session);
     journal.update(game, session, reader, 12);
+  } else if (photo === 'look') {
+    setScreen('fishing');
+    $('fishing-frame').hidden = true;
+  } else if (photo === 'map') {
+    game.state.unlockedWaters = ['willow', 'frostlight'];
+    setScreen('map');
   } else if (photo === 'components' || photo === 'parade') {
     if (photo === 'components') setScreen('fishing');
   }

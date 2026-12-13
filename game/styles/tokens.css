@@ -1,0 +1,145 @@
+/* Design tokens: fonts, colours, type scale and base page rules. */
+@font-face {
+  font-family: "WW Serif";
+  src: url("../fonts/DMSerifDisplay-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "WW Serif";
+  src: url("../fonts/DMSerifDisplay-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: block;
+}
+@font-face {
+  font-family: "WW Condensed";
+  src: url("../fonts/BarlowCondensed-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "WW Condensed";
+  src: url("../fonts/BarlowCondensed-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "WW Condensed";
+  src: url("../fonts/BarlowCondensed-ExtraBold.ttf") format("truetype");
+  font-weight: 800;
+  font-style: normal;
+  font-display: block;
+}
+
+:root {
+  font-synthesis: none;
+  --ink-900: #121A2A;
+  --ink-800: #1B2538;
+  --ink-700: #2A3650;
+  --ink-text: #FFF4DC;
+  --ink-muted: #BFB49B;
+  --paper-100: #FBF5E8;
+  --paper-200: #F4E9D2;
+  --paper-300: #E9D9B8;
+  --paper-line: #D8C49C;
+  --quill: #2B2118;
+  --quill-soft: #6B5642;
+  --gold-300: #FFE7A3;
+  --gold-400: #F5C542;
+  --gold-500: #E0A030;
+  --gold-700: #9C6B12;
+  --hairline-gold: #C9A45A;
+  --lure-300: #FFB067;
+  --lure-400: #FF8A3D;
+  --lure-600: #E0661F;
+  --lure-800: #A3430F;
+  --teal-300: #7FE0D3;
+  --teal-400: #2FB5A8;
+  --teal-600: #17837A;
+  --teal-800: #0E5A54;
+  --berry-400: #E0475B;
+  --berry-700: #9E2236;
+  --reed-400: #7BB661;
+  --amber-400: #F2A93B;
+  --dawn-400: #F4A3B5;
+  --sky-400: #7EC8F2;
+  --dusk-400: #FF9A5C;
+  --night-400: #5B5FC7;
+  --t-slack: #6FB7FF;
+  --t-easy: #A9D8B8;
+  --t-sweet: #45B56A;
+  --t-danger: #E5533D;
+  --r-common: #6F9A74;
+  --r-uncommon: #2F8FB8;
+  --r-rare: #8A5CC9;
+  --r-legendary: #E0A030;
+  --s-S: #9AA3AE;
+  --s-M: #5BA36B;
+  --s-L: #3C8DC4;
+  --s-TROPHY: #E0A030;
+  --serif: "WW Serif", Georgia, "Times New Roman", serif;
+  --condensed: "WW Condensed", "Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+h1, h2, h3, h4, h5, h6, b, strong, th { font-weight: 600; font-style: normal; }
+em, i { font-weight: 500; font-style: normal; }
+button, input, select { font-weight: 600; font-style: normal; font-family: inherit; }
+[hidden] { display: none !important; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  background: #0B0F1A;
+  overflow: hidden;
+  font-family: var(--condensed);
+  font-weight: 600;
+  color: var(--ink-text);
+}
+
+#screen {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1280px;
+  height: 800px;
+  transform-origin: center center;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+  background: #0B0F1A;
+}
+#world-canvas, #ui, #fx-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1280px;
+  height: 800px;
+}
+#world-canvas { z-index: 0; touch-action: none; }
+#ui { z-index: 10; pointer-events: none; }
+#fx-canvas { z-index: 40; pointer-events: none; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.t-logo { font-family: var(--serif); font-weight: 400; font-size: 120px; letter-spacing: 0.02em; line-height: 1; }
+.t-screen-title { font-family: var(--serif); font-weight: 400; font-size: 42px; line-height: 1.05; }
+.t-panel-title { font-family: var(--serif); font-weight: 400; font-size: 24px; line-height: 1.1; }
+.t-headline { font-family: var(--serif); font-weight: 400; font-size: 24px; letter-spacing: 0.03em; text-transform: uppercase; line-height: 1.05; }
+.t-label { font-family: var(--condensed); font-weight: 800; font-size: 14px; letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.15; }
+.t-body { font-family: var(--condensed); font-weight: 600; font-size: 17px; line-height: 1.25; }
+.t-note { font-family: var(--condensed); font-weight: 500; font-size: 14px; line-height: 1.25; }
+.t-num { font-variant-numeric: tabular-nums; }
+.on-dark { text-shadow: 0 1px 0 rgba(0, 0, 0, 0.4); }
+.ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

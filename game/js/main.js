@@ -8,7 +8,6 @@ import { advanceClock, periodAt, DAY_END } from './core/game-clock.js';
 import { clamp } from './core/math-kit.js';
 import { waterById, distToX, depthToY, WY } from './data/waters.js';
 import { tackleById, tackleOfKind } from './data/tackle-catalog.js';
-import { speciesById } from './data/species-roster.js';
 import { HEADLINES, TOASTS, fillText } from './data/ui-text.js';
 import { createGameState } from './state/game-state.js';
 import { createFishingSession } from './fishing/fishing-session.js';
@@ -23,7 +22,10 @@ import { createStageCamera } from './world/stage-camera.js';
 import { createParticles } from './world/particle-layer.js';
 import { drawWren, rodGeometry } from './characters/wren-angler.js';
 import { drawBiscuit } from './characters/biscuit-cat.js';
-import { drawFish, fishLengthPx } from './fish/fish-painter.js';
+import { drawOttilie } from './characters/ottilie-otter.js';
+import { drawFish, fishBounds, fishLengthPx } from './fish/fish-painter.js';
+import { SPECIES, speciesById } from './data/species-roster.js';
+import { canvasFont } from './core/font-loader.js';
 import { createAmbientSchool } from './fish/ambient-school.js';
 import { createSoundEngine } from './audio/sound-engine.js';
 import { createTopBar } from './ui/hud-topbar.js';
@@ -502,9 +504,54 @@ function rodPose() {
   return { base, angle, bend, lean, mood, winter };
 }
 
+function renderParade(ctx) {
+  ctx.fillStyle = '#182C3D';
+  ctx.fillRect(0, 0, 1280, 800);
+  // Top row: Wren (standing, bucket+winter, sitting, cheer), Biscuit (sit, sleep, basket), Ottilie (large bust).
+  drawWren(ctx, { x: 88, y: 268 }, { rodAngle: -0.907, bendPx: 4, animTime: 12, light: 1 });
+  drawWren(ctx, { x: 244, y: 268 }, { rodAngle: -1.15, bendPx: 32, winter: true, bucket: true, lean: -0.9, animTime: 12, light: 1, rodColor: '#2E3440', rodWrapColor: '#1FA6A6' });
+  drawWren(ctx, { x: 388, y: 248 }, { rodAngle: -0.25, bendPx: 0, seated: true, rodLength: 105, animTime: 12, light: 1 });
+  drawWren(ctx, { x: 525, y: 268 }, { mood: 'cheer', showRod: false, animTime: 12, light: 1 });
+  drawBiscuit(ctx, 610, 268, { animTime: 12, mood: 'sit', light: 1 });
+  drawBiscuit(ctx, 680, 268, { animTime: 12, mood: 'sleep', light: 1 });
+  drawBiscuit(ctx, 755, 268, { animTime: 12, mood: 'take', winter: true, basket: true, light: 1 });
+  // Counter strip under Ottilie bust
+  ctx.fillStyle = '#7B4F33';
+  ctx.fillRect(880, 264, 340, 22);
+  ctx.fillStyle = '#A9744C';
+  ctx.fillRect(880, 260, 340, 8);
+  drawOttilie(ctx, 1050, 262, { animTime: 12, scale: 0.92, light: 1 });
+  // All 24 fish fitted cleanly into 6 columns x 4 rows.
+  for (let i = 0; i < SPECIES.length; i++) {
+    const sp = SPECIES[i];
+    const col = i % 6;
+    const row = Math.floor(i / 6);
+    const cellW = 196;
+    const cellH = 112;
+    const cx = 42 + col * 204;
+    const cy = 310 + row * 120;
+    const refL = 100;
+    const b = fishBounds(sp, refL);
+    const scale = Math.min((cellW * 0.84) / b.width, (cellH * 0.72) / b.height);
+    const len = refL * scale;
+    const sb = fishBounds(sp, len);
+    const fx = cx + cellW / 2 - (sb.minX + sb.maxX) / 2;
+    const fy = cy + cellH * 0.44 - (sb.minY + sb.maxY) / 2;
+    drawFish(ctx, sp, { x: fx, y: fy, lengthPx: len, bend: 0.25, bendAmp: 0.03, light: 1, rim: '#FFE8B8', auroraOn: true });
+    ctx.fillStyle = '#F4E9D2';
+    ctx.font = canvasFont('condensed', 600, 13);
+    ctx.textAlign = 'center';
+    ctx.fillText(sp.name, cx + cellW / 2, cy + cellH - 8);
+  }
+}
+
 function render() {
   const ctx = worldCanvas.getContext('2d');
   ctx.setTransform(pixelScale, 0, 0, pixelScale, 0, 0);
+  if (photo === 'parade') {
+    renderParade(ctx);
+    return;
+  }
   ctx.fillStyle = '#0B0F1A';
   ctx.fillRect(0, 0, 1280, 800);
   const minute = screen === 'title' ? 1120 : game.state.minute;
@@ -605,13 +652,13 @@ function render() {
         c.ellipse(ax, WY + 2, 26 + Math.sin(animTime * 3) * 3, 7, 0, 0, Math.PI * 2);
         c.stroke();
         c.fillStyle = 'rgba(255,231,163,0.95)';
-        c.font = '800 14px "WW Condensed", sans-serif';
+        c.font = canvasFont('condensed', 800, 14);
         c.textAlign = 'center';
         c.fillText(`${session.aimDist.toFixed(0)} m`, ax, WY - 16);
       }
       if (session.phase === 'take') {
         c.fillStyle = '#E0475B';
-        c.font = '800 34px "WW Condensed", sans-serif';
+        c.font = canvasFont('condensed', 800, 34);
         c.textAlign = 'center';
         c.fillText('!', floatPos.x, floatPos.y - 34 - Math.sin(animTime * 10) * 3);
       }
@@ -729,8 +776,8 @@ function setupPhoto() {
     topBar.update(game, session);
     bottomBar.update(game, session);
     journal.update(game, session, reader, 12);
-  } else if (photo === 'components') {
-    setScreen('fishing');
+  } else if (photo === 'components' || photo === 'parade') {
+    if (photo === 'components') setScreen('fishing');
   }
   render();
   document.documentElement.dataset.photoReady = 'yes';

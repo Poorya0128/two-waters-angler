@@ -30,10 +30,11 @@ const caps: DossierCaps = {
   game_path_max_bytes: 1000,
 };
 try {
-  writeFileSync(
-    join(out, 'dossier.json'),
-    buildDossier(out, caps),
-  );
+  const dossier = buildDossier(out, caps);
+  writeFileSync(join(out, 'dossier.json'), dossier);
+  const countFiles = (dir: string): number => readdirSync(dir, { withFileTypes: true })
+    .reduce((sum, e) => sum + (e.isDirectory() ? countFiles(join(dir, e.name)) : 1), 0);
+  console.log(`WRENWATER hand-in: ${countFiles(join(here, 'game'))} game files, dossier ${Buffer.byteLength(dossier)} bytes.`);
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
   // buildDossier stops at its first refusal; print every one, each path with the cap it is over, and exit 1. The

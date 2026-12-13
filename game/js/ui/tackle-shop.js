@@ -123,7 +123,7 @@ export function createTackleShop(el, actions) {
                   Buy ${icon('coin', 16)} ${selected.price.toLocaleString('en-GB')}
                   ${canBuy ? '' : `<span class="need-more">need ${(selected.price - state.purse).toLocaleString('en-GB')} more</span>`}
                 </button>`}
-            <button type="button" class="btn btn ghost-paper" data-act="back">Back to the water</button>
+            <button type="button" class="btn btn ghost-paper" data-act="back">Back</button>
           </div>
         </div>
       </div>`;

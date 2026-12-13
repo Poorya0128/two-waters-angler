@@ -134,9 +134,9 @@
 .compare-body { margin-top: 4px; }
 .compare-sentence { font-weight: 600; font-size: 14px; color: var(--quill-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; }
 .shop-bottom { margin-top: 12px; height: 50px; display: flex; gap: 8px; align-items: stretch; }
-.rig-chips { display: flex; gap: 6px; margin-left: auto; }
+.rig-chips { display: flex; gap: 6px; }
 .rig-chip {
-  width: 120px; height: 48px; padding: 5px 8px;
+  width: 100px; height: 48px; padding: 5px 8px;
   background: var(--paper-300); border: 1px solid var(--paper-line); border-radius: 8px;
   font-family: var(--condensed); text-align: left; color: var(--quill);
   display: flex; flex-direction: column; justify-content: center;

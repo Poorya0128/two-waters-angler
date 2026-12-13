@@ -46,7 +46,7 @@ export function createAlmanac(el, actions) {
         <div class="almanac-tabs">${tabs}</div>
         <div class="almanac-grid">${cards}</div>
         <div class="almanac-detail">
-          <canvas data-detail="${selected.id}" data-sil="${known ? '' : '1'}" style="width:400px;height:110px"></canvas>
+          <canvas data-detail="${selected.id}" data-sil="${known ? '' : '1'}" style="width:340px;height:100px;margin-left:60px"></canvas>
           <div class="almanac-detail-name">${known ? selected.name : 'Unknown fish'}</div>
           <div class="almanac-detail-sub">${selected.rarity.toUpperCase()} · ${water.name.toUpperCase()} · ${BITE_HANDS[selected.handId].name.toUpperCase()}</div>
           ${fact('WHERE', zoneNames)}

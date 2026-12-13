@@ -7,8 +7,13 @@ import { paintPine } from './landscape-frostlight.js';
 
 export function paintValleyMap(ctx, minute, animTime) {
   const pal = paletteAt(minute, 'willow', 'clear');
-  const view = { waterId: 'willow', weather: 'clear', animTime, minute };
-  paintSky(ctx, pal, view);
+  const sky = ctx.createLinearGradient(0, 0, 0, 420);
+  sky.addColorStop(0, pal.zenith);
+  sky.addColorStop(0.55, pal.upper);
+  sky.addColorStop(0.85, pal.horizon);
+  sky.addColorStop(1, pal.haze);
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 1280, 460);
   const light = 0.5 + pal.light * 0.6;
   // Rolling hills.
   const hills = [

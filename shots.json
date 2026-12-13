@@ -1,5 +1,1 @@
-[
-  { "name": "1-start.jpg", "query": "?shot=start&seed=1" },
-  { "name": "2-play.jpg", "query": "?shot=play&seed=1" },
-  { "name": "3-end.jpg", "query": "?shot=end&seed=1" }
-]
+[{"name":"01-cover.jpg","query":"?photo=cover&fresh=1&seed=20261213"},{"name":"02-ledger.jpg","query":"?photo=ledger&fresh=1&seed=20261213"},{"name":"03-shop.jpg","query":"?photo=shop&fresh=1&seed=20261213"},{"name":"04-frostlight.jpg","query":"?photo=frostlight&fresh=1&seed=20261213"}]

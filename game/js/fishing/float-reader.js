@@ -2,7 +2,11 @@
 import { handMotion, tapMotion } from './bite-director.js';
 import { WEATHERS } from '../data/weather-kinds.js';
 import { tackleById } from '../data/tackle-catalog.js';
-import { surfaceOffsetAt } from '../world/water-surface.js';
+function surfaceOffsetAt(x, animTime, weather) {
+  const amp = weather === 'storm' ? 3.2 : weather === 'breezy' ? 1.8 : 1.0;
+  return Math.sin(x * 0.045 + animTime * 2.1) * amp * 0.55
+    + Math.sin(x * 0.013 - animTime * 1.3) * amp * 0.45;
+}
 
 export function createFloatReader() {
   const history = [];

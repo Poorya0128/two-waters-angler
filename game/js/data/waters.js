@@ -24,8 +24,8 @@ export const WATERS = [
     holes: [],
     climate: { clear: 35, breezy: 20, drizzle: 20, fog: 15, storm: 10, snow: 0 },
     colors: {
-      surface: '#5FA7A0', mid: '#2F6F74', deep: '#133944',
-      floorTop: '#4B5E3E', floorBottom: '#23301F', ray: '#FFF3C4',
+      surface: '#4E9A94', mid: '#25656E', deep: '#0F3040',
+      floorTop: '#7A8A58', floorBottom: '#3A4A34', ray: '#FFF3C4',
     },
   },
   {

@@ -92,6 +92,7 @@ let screen = 'title';
 let overlay = null;
 let animTime = 0;
 let endDayArmTimer = 0;
+let midnightPending = false;
 let coinSoundTimer = 0;
 let lastCatchResult = null;
 let idleTime = 0;
@@ -143,7 +144,7 @@ function openOverlay(name) {
   overlay = name;
   almanac.hide(); pause.hide(); settings.hide(); howTo.hide();
   if (name === 'almanac') almanac.show(game);
-  if (name === 'pause') pause.show(game);
+  if (name === 'pause') pause.show(game, { canTravel: session.phase === 'ready' && game.state.minute + 60 <= 1500 });
   if (name === 'settings') settings.show(game);
   if (name === 'howto') howTo.show();
 }
@@ -156,11 +157,13 @@ function endDay() {
     toasts.push(TOASTS.finishFish, 'warning');
     return;
   }
+  midnightPending = false;
   game.endDay();
   sound.play('page');
   setScreen('ledger');
 }
 function sleep() {
+  midnightPending = false;
   game.nextDay();
   session.resetToReady();
   journal.invalidate();
@@ -173,23 +176,32 @@ const titleScreen = createTitleScreen($('title-screen'), {
   hasSave: () => game.resumed,
   continueGame() { sound.unlock(seed); setScreen('map'); },
   newGame() {
+    midnightPending = false;
     sound.unlock(seed);
     game.reset();
     session.resetToReady();
     journal.invalidate();
     setScreen('map');
   },
+  openAlmanac: () => openOverlay('almanac'),
+  startDemo() {
+    demoActive = true;
+    demo = createDemoAngler(session, game.rng);
+    setScreen('fishing');
+  },
   openHowTo: () => openOverlay('howto'),
   openSettings: () => openOverlay('settings'),
 });
 const valleyMap = createValleyMap($('valley-map-screen'), {
   fishAt(waterId) {
-    game.travelTo(waterId);
+    const cost = game.state.firstCastDone && waterId !== game.state.waterId ? 60 : 0;
+    game.travelTo(waterId, cost);
     session.resetToReady();
     journal.invalidate();
     school = createAmbientSchool(game.water, seed + game.state.day);
     setScreen('fishing');
   },
+  closeTravel() { setScreen('fishing'); },
   openShop,
   openAlmanac: () => openOverlay('almanac'),
   endDay,
@@ -215,11 +227,12 @@ const tackleShop = createTackleShop($('tackle-shop-screen'), {
     }
     return result;
   },
-  closeShop() { setScreen('fishing'); },
+  closeShop() { setScreen(game.state.dayClosed ? 'ledger' : 'map'); },
 });
 const ledgerView = createLedgerView($('day-ledger-screen'), {
   sleep,
   openShop,
+  openAlmanac: () => openOverlay('almanac'),
 });
 const almanac = createAlmanac($('almanac-overlay'), { close: closeOverlay });
 const pause = createPause($('pause-overlay'), {
@@ -227,6 +240,7 @@ const pause = createPause($('pause-overlay'), {
   howto: () => openOverlay('howto'),
   settings: () => openOverlay('settings'),
   map() { closeOverlay(); setScreen('map'); },
+  endDay() { closeOverlay(); endDay(); },
   title() { closeOverlay(); game.save(); setScreen('title'); },
 });
 const settings = createSettings($('settings-overlay'), {
@@ -236,17 +250,46 @@ const settings = createSettings($('settings-overlay'), {
     applySettings();
     game.save();
   },
+  resetProgress() {
+    midnightPending = false;
+    game.reset();
+    session.resetToReady();
+    journal.invalidate();
+    closeOverlay();
+    setScreen('title');
+  },
 });
 const howTo = createHowTo($('how-to-fish-overlay'), { close: closeOverlay });
 const topBar = createTopBar($('top-bar'), {
   openAlmanac: () => openOverlay('almanac'),
-  openMap: () => setScreen('map'),
+  openMap: () => {
+    if (session.phase !== 'ready') return;
+    if (game.state.minute + 60 > 1500) {
+      toasts.push(TOASTS.tooLateTravel, 'warning');
+      return;
+    }
+    setScreen('map');
+  },
+  openMenu: () => openOverlay('pause'),
 });
 const bottomBar = createBottomBar({
   hintsEl: $('control-hints'),
   chipsEl: $('loadout-chips'),
   stripEl: $('content-strip'),
-}, { openShop });
+}, {
+  cycleLure(dir) {
+    if (session.phase !== 'ready' && session.phase !== 'waiting') return;
+    cycleLure(dir);
+    bottomBar.update(game, session);
+    journal.update(game, session, reader, animTime);
+  },
+  stepDepth(delta) {
+    if (session.phase !== 'ready' && session.phase !== 'waiting') return;
+    session.setDepth(session.depthM + delta);
+    bottomBar.update(game, session);
+    journal.update(game, session, reader, animTime);
+  },
+});
 
 function applySettings() {
   screenEl.classList.toggle('reduce-motion', game.state.settings.reduceMotion);
@@ -274,7 +317,8 @@ bus.on('interested', () => announcer.say('Something is interested. Watch the flo
 bus.on('tap', () => sound.play('tap'));
 bus.on('take', ({ species }) => {
   sound.play('take');
-  announcer.say(`Take! ${species.name} has it. Strike now.`);
+  const known = Boolean(species && game.state.almanac[species.id]?.first);
+  announcer.say(known ? `Take! ${species.name} has it. Strike now.` : 'Take! Strike now.');
 });
 bus.on('too-soon', () => { toasts.push(TOASTS.tooSoon, 'warning'); sound.play('thrown'); });
 bus.on('missed', () => { toasts.push(TOASTS.missed, 'warning'); sound.play('thrown'); });
@@ -332,9 +376,10 @@ const input = createInputRouter({
   isFishingActive: () => screen === 'fishing' && !overlay,
   onAnyInput() {
     idleTime = 0;
-    if (demoActive && !demoMode) {
+    if (demoActive) {
       demoActive = false;
       demo = null;
+      if (screen !== 'title') setScreen('title');
     }
     sound.unlock(seed);
   },
@@ -348,14 +393,23 @@ function handleKeys(frame) {
   }
   if (screen === 'fishing') {
     if (pressed.has('pause')) openOverlay('pause');
-    else if (pressed.has('travel')) setScreen('map');
+    else if (pressed.has('travel')) {
+      if (session.phase === 'ready') {
+        if (game.state.minute + 60 > 1500) toasts.push(TOASTS.tooLateTravel, 'warning');
+        else setScreen('map');
+      }
+    }
     else if (pressed.has('almanac')) openOverlay('almanac');
     else if (pressed.has('nextHour')) {
-      const next = [480, 1020, 1200, DAY_END].find((m) => game.state.minute < m);
-      if (next) {
-        game.setClock(next);
-        journal.invalidate();
-        toasts.push(`Time passes — ${periodAt(game.state.minute)}.`, 'info');
+      if (game.state.minute >= 1200) {
+        toasts.push(TOASTS.nightLast, 'info');
+      } else {
+        const next = [480, 1020, 1200].find((m) => game.state.minute < m);
+        if (next) {
+          game.setClock(next);
+          journal.invalidate();
+          toasts.push(`Time passes — ${periodAt(game.state.minute)}.`, 'info');
+        }
       }
     } else if (pressed.has('endDay')) {
       if (endDayArmTimer > 0) { endDayArmTimer = 0; endDay(); }
@@ -368,8 +422,10 @@ function handleKeys(frame) {
     }
   } else if (screen === 'ledger') {
     if (pressed.has('confirm')) sleep();
+    else if (pressed.has('shop') || pressed.has('back')) openShop();
+    else if (pressed.has('almanac')) openOverlay('almanac');
   } else if (screen === 'shop') {
-    if (pressed.has('back')) setScreen('fishing');
+    if (pressed.has('back')) setScreen(game.state.dayClosed ? 'ledger' : 'map');
     for (let i = 1; i <= 6; i++) {
       if (pressed.has(`tab${i}`)) {
         const tabs = ['rod', 'reel', 'line', 'lure', 'float', 'pass'];
@@ -378,6 +434,9 @@ function handleKeys(frame) {
       }
     }
   } else if (screen === 'map') {
+    if (pressed.has('almanac')) openOverlay('almanac');
+    else if (pressed.has('back') && game.state.firstCastDone) setScreen('fishing');
+  } else if (screen === 'title') {
     if (pressed.has('almanac')) openOverlay('almanac');
   }
 }
@@ -406,7 +465,9 @@ function headlineFor() {
   }
   if (phase === 'waiting') return day1 ? HEADLINES.day1Waiting : HEADLINES.waiting;
   if (phase === 'interested') return HEADLINES.interested;
-  if (phase === 'take') return ['STRIKE!', session.fish ? `That is the take — ${session.fish.name}` : 'That is the take'];
+  const knownFish = Boolean(session.fish && game.state.almanac[session.fish.id]?.first);
+  const shownFish = knownFish ? session.fish.name : 'the fish';
+  if (phase === 'take') return ['STRIKE!', session.fish ? `That is the take — ${shownFish}` : 'That is the take'];
   if (phase === 'fighting') {
     const readout = session.readout();
     if (readout.leaping) return HEADLINES.leap;
@@ -414,9 +475,9 @@ function headlineFor() {
     if (readout.mood === 'roll') return HEADLINES.roll;
     if (readout.tension < 0.14) return HEADLINES.slack;
     if (day1) return HEADLINES.day1Fighting;
-    return [session.fish.name.toUpperCase(), readout.advice];
+    return [shownFish.toUpperCase(), readout.advice];
   }
-  if (phase === 'landing') return ['IN THE NET!', session.fish.name];
+  if (phase === 'landing') return ['IN THE NET!', knownFish ? session.fish.name : 'A fine catch'];
   if (phase === 'card') return ['', ''];
   return ['', ''];
 }
@@ -442,9 +503,20 @@ function update(dt) {
   if (!overlay && (screen === 'fishing' || screen === 'map' || screen === 'shop') && !photo) {
     const before = game.state.minute;
     game.state.minute = advanceClock(game.state.minute, dt, timescale);
-    if (before < DAY_END && game.state.minute >= DAY_END && screen === 'fishing') {
+    if (before < 1530 && game.state.minute >= 1530 && screen === 'fishing') {
       toasts.push(TOASTS.yawning, 'warning');
-      endDay();
+    }
+    if (before < DAY_END && game.state.minute >= DAY_END && screen === 'fishing') {
+      midnightPending = true;
+    }
+    if (midnightPending && screen === 'fishing' && !game.state.dayClosed) {
+      if (session.phase === 'ready') {
+        midnightPending = false;
+        endDay();
+      } else if (['waiting', 'interested', 'take', 'flight', 'sinking'].includes(session.phase)) {
+        session.phase = 'reeling-in';
+        session.reelInT = 0;
+      }
     }
   }
   if (screen === 'fishing' && !overlay) {
@@ -765,7 +837,7 @@ function render() {
       }
       // Landed fish lying beside Wren during showcase / card (§3.18 step 27, §8.1 scene 4).
       if (screen === 'fishing' && session.phase === 'card' && session.fish) {
-        const lx = pose.winter ? 215 : 165;
+        const lx = pose.winter ? 248 : 175;
         const ly = pose.winter ? 260 : 262;
         const len = Math.min(130, fishLengthPx(session.weightLb, session.fish));
         drawFish(c, session.fish, {

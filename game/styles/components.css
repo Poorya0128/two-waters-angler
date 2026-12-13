@@ -218,11 +218,11 @@ button:disabled { cursor: not-allowed; }
   font-weight: 800; font-size: 13px; letter-spacing: 0.05em;
   color: #FFF4DC; flex: none; white-space: nowrap;
 }
-.size-badge.S { background: var(--s-S); }
-.size-badge.M { background: var(--s-M); }
-.size-badge.L { background: var(--s-L); }
-.size-badge.TROPHY { background: linear-gradient(180deg, var(--gold-300), var(--gold-500)); color: #4A3200; }
-.size-badge.LEGEND { background: linear-gradient(90deg, #8A5CC9, var(--gold-500)); color: #FFF4DC; }
+.size-badge.S, .size-badge.size-S { background: var(--s-S); color: #121A2A; }
+.size-badge.M, .size-badge.size-M { background: var(--s-M); color: #FFFDF6; }
+.size-badge.L, .size-badge.size-L { background: var(--s-L); color: #FFFDF6; }
+.size-badge.TROPHY, .size-badge.size-TROPHY { background: linear-gradient(180deg, var(--gold-300), var(--gold-500)); color: #4A3200; }
+.size-badge.LEGEND, .size-badge.size-LEGEND { background: linear-gradient(90deg, #8A5CC9, var(--gold-500)); color: #FFFDF6; }
 
 .stamp {
   display: inline-block;

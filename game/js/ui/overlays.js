@@ -1,24 +1,25 @@
-// Pause, settings and how-to-fish overlays.
+// Pause, settings and how-to-fish overlays (§4.13).
 import { drawFish } from '../fish/fish-painter.js';
 import { speciesById } from '../data/species-roster.js';
 import { handMotion } from '../fishing/bite-director.js';
-import { icon } from './icon-set.js';
 
 export function createPause(el, actions) {
   return {
-    show(game) {
+    show(game, opts = {}) {
       el.hidden = false;
+      const canTravel = Boolean(opts.canTravel);
       el.innerHTML = `
-        <div class="pause-panel paper-panel">
+        <div class="pause-panel ink-panel">
           <div class="pause-title">Paused</div>
-          <button type="button" class="btn btn primary large" data-act="resume">Back to the water</button>
-          <button type="button" class="btn btn secondary" data-act="howto">How to fish</button>
-          <button type="button" class="btn btn secondary" data-act="settings">Settings</button>
-          <button type="button" class="btn btn secondary" data-act="map">Valley map</button>
-          <button type="button" class="btn btn ghost-paper" data-act="title">Save and title</button>
+          <button type="button" class="btn primary large" data-act="resume">RESUME</button>
+          <button type="button" class="btn secondary" data-act="howto">HOW TO FISH</button>
+          <button type="button" class="btn secondary" data-act="settings">SETTINGS</button>
+          ${canTravel ? '<button type="button" class="btn secondary" data-act="map">TRAVEL</button>' : ''}
+          <button type="button" class="btn secondary" data-act="endDay">END THE DAY</button>
+          <button type="button" class="btn ghost-dark" data-act="title">QUIT TO TITLE</button>
         </div>`;
       el.querySelectorAll('[data-act]').forEach((btn) => {
-        btn.addEventListener('click', () => actions[btn.dataset.act]());
+        btn.addEventListener('click', () => actions[btn.dataset.act] && actions[btn.dataset.act]());
       });
       el.querySelector('[data-act="resume"]').focus();
     },
@@ -27,13 +28,14 @@ export function createPause(el, actions) {
 }
 
 export function createSettings(el, actions) {
+  let confirmReset = false;
+
   function render(game) {
     const s = game.state.settings;
     const slider = (key, label) => `
       <div class="setting-row">
         <span class="setting-label">${label}</span>
-        <input type="range" min="0" max="100" value="${s[key]}" data-setting="${key}"
-          aria-label="${label}">
+        <input type="range" min="0" max="100" value="${s[key]}" data-setting="${key}" aria-label="${label}">
         <span class="setting-value">${s[key]}</span>
       </div>`;
     const toggle = (key, label) => `
@@ -43,6 +45,8 @@ export function createSettings(el, actions) {
           data-toggle="${key}" aria-label="${label}"><span class="toggle-knob"></span></button>
         <span class="setting-value">${s[key] ? 'On' : 'Off'}</span>
       </div>`;
+    const marksChoices = [['auto', 'AUTO'], ['always', 'ALWAYS'], ['off', 'NEVER']];
+
     el.innerHTML = `
       <div class="settings-panel paper-panel">
         <div class="settings-title">Settings</div>
@@ -51,20 +55,22 @@ export function createSettings(el, actions) {
         ${slider('effects', 'Effects')}
         ${slider('ambience', 'Ambience')}
         <div class="setting-row">
-          <span class="setting-label">Learner marks</span>
+          <span class="setting-label">Learner bite marks</span>
           <span class="segmented">
-            ${['auto', 'on', 'off'].map((v) =>
-              `<button type="button" class="${s.learnerMarks === v ? 'active' : ''}" data-marks="${v}">${v.toUpperCase()}</button>`).join('')}
+            ${marksChoices.map(([v, lbl]) =>
+              `<button type="button" class="${s.learnerMarks === v ? 'active' : ''}" data-marks="${v}">${lbl}</button>`).join('')}
           </span>
         </div>
-        ${toggle('mouseLean', 'Mouse lean')}
+        ${toggle('mouseLean', 'Mouse leaning')}
         ${toggle('screenShake', 'Screen shake')}
         ${toggle('reduceMotion', 'Reduce motion')}
-        ${toggle('controlHints', 'Control hints')}
-        <div class="setting-row" style="justify-content:flex-end">
-          <button type="button" class="btn btn primary" data-act="close">Done</button>
+        ${toggle('controlHints', 'Show control hints')}
+        <div class="setting-row" style="justify-content:space-between;margin-top:8px">
+          <button type="button" class="btn small danger" data-act="reset">${confirmReset ? 'CONFIRM RESET?' : 'RESET PROGRESS'}</button>
+          <button type="button" class="btn primary" data-act="close">DONE</button>
         </div>
       </div>`;
+
     el.querySelectorAll('[data-setting]').forEach((input) => {
       input.addEventListener('input', () => {
         game.state.settings[input.dataset.setting] = Number(input.value);
@@ -87,10 +93,21 @@ export function createSettings(el, actions) {
         render(game);
       });
     });
+    el.querySelector('[data-act="reset"]').addEventListener('click', () => {
+      if (!confirmReset) {
+        confirmReset = true;
+        render(game);
+        return;
+      }
+      confirmReset = false;
+      if (actions.resetProgress) actions.resetProgress();
+      render(game);
+    });
     el.querySelector('[data-act="close"]').addEventListener('click', () => actions.close());
   }
+
   return {
-    show(game) { el.hidden = false; render(game); },
+    show(game) { el.hidden = false; confirmReset = false; render(game); },
     hide() { el.hidden = true; },
   };
 }
@@ -99,23 +116,23 @@ export function createHowTo(el, actions) {
   const cards = [
     {
       title: '1 · Cast',
-      text: 'Aim with A and D or the mouse. Set depth with W and S. Hold Space, let go on the gold mark for a perfect cast. Q changes lure.',
+      text: 'Hold, then let go on the gold mark. Better rods reach farther water. Set depth with W and S.',
       species: 'silver-rudd', hand: null,
     },
     {
       title: '2 · Read the float',
-      text: 'Every fish bites in its own hand: knock, lift, slide, sink, snatch or rattle. Small taps are interest. Strike only on the take.',
+      text: 'Small taps are only interest. Strike on the take: the plunge, the lift, the slide or the sink.',
       species: 'dusk-bream', hand: 'lift',
     },
     {
-      title: '3 · Fight',
-      text: 'Hold to reel, release to ease. Keep the needle in the green. Lean against runs with A and D. Ease off on head-shakes.',
-      species: 'reedline-pike', hand: 'slide',
+      title: '3 · Strike',
+      text: 'Click or press Space. A fast strike sets the hook clean (+10% value and easier fight).',
+      species: 'pebble-perch', hand: 'knock',
     },
     {
-      title: '4 · Fill the almanac',
-      text: 'Sell the creel each night, fill Ottilie\'s orders, buy better tackle, and earn FIRST, CLEAN and PERFECT stamps for all 24 fish.',
-      species: 'aurora-lanternjaw', hand: 'sink',
+      title: '4 · Fight',
+      text: 'Ease off when it runs, lean against the run with A and D, reel when it rolls. Keep the needle green.',
+      species: 'reedline-pike', hand: 'slide',
     },
   ];
   return {
@@ -132,9 +149,9 @@ export function createHowTo(el, actions) {
                 <div class="howto-card-text">${card.text}</div>
               </div>`).join('')}
           </div>
-          <div class="howto-footer">Every fish bites in its own hand.</div>
-          <div style="text-align:center;margin-top:12px">
-            <button type="button" class="btn btn primary" data-act="close">Back</button>
+          <div class="howto-footer">Every fish bites in its own hand. Your almanac remembers each one.</div>
+          <div style="text-align:center;margin-top:10px">
+            <button type="button" class="btn primary" data-act="close">CLOSE</button>
           </div>
         </div>`;
       el.querySelectorAll('canvas[data-card]').forEach((canvas) => {
@@ -156,9 +173,9 @@ export function createHowTo(el, actions) {
         if (card.hand) {
           const m = handMotion(card.hand, 0.7);
           ctx.fillStyle = '#E8D9B8';
-          ctx.beginPath(); ctx.ellipse(150 + m.dx * 0.5, 60 + m.dy, 6, 8, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(150 + m.dx * 0.4, 60 + m.dy * 0.45, 6, 8, 0, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = '#C8452C';
-          ctx.beginPath(); ctx.ellipse(150 + m.dx * 0.5, 54 + m.dy, 4.4, 4.4, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(150 + m.dx * 0.4, 54 + m.dy * 0.45, 4.4, 4.4, 0, 0, Math.PI * 2); ctx.fill();
         }
         drawFish(ctx, speciesById(card.species), {
           x: 96, y: 92, lengthPx: 118, bend: 1.1, light: 1.05,
